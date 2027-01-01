@@ -4,15 +4,22 @@ from fastapi.testclient import TestClient
 from sqlalchemy import inspect, text
 
 from qumi.api import create_app
-from qumi.db import Customer, Dish, Order, OrderLine, make_engine, transaction
+from qumi.db import Customer, Dish, Order, make_engine, transaction
 
 
 def test_legacy_work_survives_two_startups(database_url):
     key = b"demo-business-key"
     engine = make_engine(database_url)
     with engine.begin() as conn:
-        for table in [Customer, Dish, Order, OrderLine]:
+        for table in [Customer, Dish, Order]:
             table.__table__.create(conn)
+        conn.execute(
+            text(
+                "CREATE TABLE order_lines (order_id INTEGER, dish_id INTEGER, "
+                "dish_name VARCHAR, quantity INTEGER, price_paise INTEGER, "
+                "time_units INTEGER, PRIMARY KEY(order_id, dish_id))"
+            )
+        )
         conn.execute(
             text(
                 "CREATE TABLE shop (id INTEGER PRIMARY KEY, name VARCHAR NOT NULL, "

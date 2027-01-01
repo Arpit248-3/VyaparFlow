@@ -28,6 +28,12 @@
         <div><h1>Order desk</h1><p id="today"></p></div>
         <button class="plain" id="reset"><i data-icon="rotate-ccw"></i>Clear draft</button>
       </div>
+      <details class="card inbox" id="inbox">
+        <summary>Messages for review <span id="pending-count"></span></summary>
+        <div class="row"><p>WhatsApp and voice requests</p><button class="link" id="reload-inbox">Refresh</button></div>
+        <div id="requests" class="list"></div>
+      </details>
+      <div id="editing" class="notice" hidden></div>
       <div class="card capacity">
         <div class="row"><h2><i data-icon="calendar-days"></i>Production capacity</h2>
           <div class="stats">
@@ -49,13 +55,14 @@
             <label>Customer name<input id="name" placeholder="e.g. Mira" required maxlength="80"></label>
             <label>Phone number<input id="phone" type="tel" autocomplete="off" placeholder="+91 98765 43210" required maxlength="32"></label>
           </div>
+          <button class="link" type="button" id="lookup">Find orders by phone</button>
           <div class="message">
             <label>Order request<textarea id="message" rows="5" maxlength="2000" placeholder="Paste a WhatsApp message or type what the customer asked for…"></textarea></label>
             <button type="button" class="assistant" id="extract"><i data-icon="sparkles"></i>Read message</button>
           </div>
           <div class="row small"><span id="method"></span></div>
           <div id="suggestion" role="status"></div>
-          <details><summary>Message ID <span class="muted">(optional)</span></summary>
+          <details id="source-details"><summary>Message ID <span class="muted">(optional)</span></summary>
             <label>Original WhatsApp or import ID<input id="source" maxlength="180" placeholder="Use the same ID for a retry"></label>
           </details>
         </div>

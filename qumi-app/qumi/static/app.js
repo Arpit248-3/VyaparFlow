@@ -65,8 +65,127 @@ $('#modal-form').onsubmit = async event => {
   }
 }
 
+let editing = null, activeMessage = null
+const locked = order => order.status !== 'confirmed' || order.work.some(task => task.complete)
+const orderLabel = order => orderNo(order.id)+' · '+order.name+' · '+dateText(order.pickup_date)+' · '+
+  order.items.map(line => line.quantity+' × '+line.name).join(', ')
+const settlementText = order => order.refund_due_paise ? 'Refund '+money(order.refund_due_paise) :
+  order.collect_paise ? 'Collect '+money(order.collect_paise) : 'No additional payment due'
+const bookingDish = id => {
+  const line = editing?.items.find(item=>item.dish_id === id)
+  return line ? {...dishById(id), name:line.name, price_paise:line.price_paise, time_units:line.time_units} : dishById(id)
+}
+
+async function refreshInbox() {
+  const messages = await api('inbox')
+  $('#pending-count').textContent = '('+messages.length+')'
+  $('#requests').innerHTML = messages.map(m => `<div class="row">
+    <p><strong>${escape(m.customer_ref)}</strong> · ${escape(m.proposal.summary_en)}</p>
+    <button class="link" data-review="${m.id}">Review</button>
+    <button class="link" data-dismiss="${m.id}">Dismiss</button></div>`).join('') || '<p>No pending messages.</p>'
+  all('[data-review]').forEach(button => button.onclick = () =>
+    findOrders(messages.find(m=>m.id === Number(button.dataset.review))).catch(showError))
+  all('[data-dismiss]').forEach(button => button.onclick = () =>
+    modal('Dismiss suggestion','<p>Remove this message from the review list?</p>','Dismiss',async () => {
+      await api('inbox/'+button.dataset.dismiss+'/dismiss',{})
+      if (activeMessage?.id === Number(button.dataset.dismiss)) clearDraft()
+      $('#dialog').close()
+      await refreshInbox()
+    }))
+}
+$('#reload-inbox').onclick = () => refreshInbox().catch(showError)
+$('#lookup').onclick = () => findOrders().catch(showError)
+
+async function findOrders(message = null) {
+  const phone = $('#phone').value.trim()
+  if (!message && !phone) return $('#phone').focus()
+  const identity = message ? {inbox_id:message.id} : {phone}
+  const result = await api('orders/lookup', identity)
+  const p = message?.proposal
+  const intent = p?.intent || 'change'
+  modal('Review request · '+result.customer_ref, `
+    ${p ? `<p>${escape(p.summary_en)}</p>${p.question ? `<div class="warn">${escape(p.question)}</div>` : ''}` : ''}
+    ${p?.order_id ? `<p>Suggested order · ${orderNo(p.order_id)}. Check the customer's order below.</p>` : ''}
+    ${message ? '<label class="switch"><input type="checkbox" id="manual-draft">Enter details manually instead</label>' : ''}
+    <label>Action<select id="intent">
+      ${option('create','New order',intent)}${option('change','Edit order',intent)}
+      ${option('cancel','Cancel order',intent)}${option('clarify','Ask customer first',intent)}
+    </select></label>
+    <label id="target-label">Customer order<select id="target">
+      <option value="">Choose an order</option>
+      ${result.orders.map(o=>option(o.id,orderLabel(o)+(locked(o) ? ' · Locked' : ''),null)).join('')}
+    </select></label>
+    ${result.orders.length ? '' : '<p>No open orders for this customer.</p>'}`,
+    'Continue', async () => {
+      const action = $('#intent').value
+      if (action === 'clarify') return $('#dialog').close()
+      const order = result.orders.find(o=>o.id === Number($('#target').value))
+      if (action !== 'create') {
+        if (!order) throw new Error('Select the order the customer means.')
+        if (locked(order)) throw new Error(orderLabel(order)+' cannot be changed or cancelled now. Place a new order.')
+      }
+      let draft = null
+      if (message && action === p.intent && !$('#manual-draft').checked) {
+        draft = await api('inbox/'+message.id+'/draft',
+          action === 'create' ? {} : {order_id:order.id,revision:order.revision})
+      }
+      if (action === 'cancel') {
+        return modal('Cancel '+orderNo(order.id)+'?', `<p>${escape(orderLabel(order))}</p>
+          <p>Release all held stock and capacity. Captured less refunded · ${money(order.paid_paise-order.refunded_paise)}</p>`,
+          'Done · Cancel order', async () => {
+            const saved = await api('orders/'+order.id+'/stage',{...identity,revision:order.revision,action:'cancel'})
+            $('#dialog').close()
+            clearDraft()
+            await refresh()
+            $('#status').textContent = orderLabel(saved)+' cancelled · '+settlementText(saved)
+          })
+      }
+      $('#dialog').close()
+      loadDraft(action === 'change' ? order : null, message, phone, draft)
+    })
+  $('#intent').onchange = () => {
+    $('#target-label').hidden = ['create','clarify'].includes($('#intent').value)
+  }
+  $('#intent').onchange()
+}
+
+function loadDraft(order,message,phone,p) {
+  clearDraft()
+  editing = order
+  activeMessage = message
+  $('#inbox').open = false
+  $('#phone').value = message ? '' : phone
+  $('#phone').required = !message
+  $('#phone').placeholder = message ? 'Sender '+message.customer_ref : '+91 98765 43210'
+  $('#source-details').hidden = !!message
+  $('#lookup').hidden = !!message
+  $('#name').value = p?.name || order?.name || ''
+  $('#notes').value = p?.notes ?? order?.notes ?? ''
+  $('#message').value = message?.proposal.summary_en || ''
+  $('#extract').hidden = !!order || !!message
+  $('#example').hidden = !!order || !!message
+  $('#editing').hidden = !order && !message
+  $('#editing').textContent = order ? 'Editing '+orderLabel(order)+' · '+money(order.total_paise) : 'New order · Review the extracted details'
+  const requested = p?.pickup_date ?? order?.pickup_date
+  selected = data.schedule.some(day=>day.date === requested) ? requested : null
+  const warnings = []
+  if (requested && !selected) warnings.push('Choose a pickup date in the booking window.')
+  items = (p?.items || order?.items || []).map(({dish_id,quantity})=>({dish_id,quantity}))
+  renderDays()
+  const slot = p ? p.slot_id : order?.work.find(t=>t.slot_id)?.slot_id
+  if (slot && daySlots().some(s=>s.id === slot)) $('#window').value = slot
+  else if (slot) warnings.push('Review the requested finishing slot.')
+  $('#suggestion').textContent = warnings.join(' ')
+  renderLines()
+}
+
 async function refresh() {
   data = await api('desk')
+  $('#inbox').hidden = $('#lookup').hidden = !data.inbox_enabled
+  if (data.inbox_enabled) {
+    $('#lookup').hidden = !!activeMessage
+    await refreshInbox()
+  }
   // An already running server may still have the earlier API until restart.
   const legacy = data.slots === undefined
   data.slots ??= []
@@ -140,7 +259,7 @@ function renderLines() {
     <div class="line" data-index="${i}">
       <select aria-label="Dish ${i+1}" required>
         <option value="">Choose a dish</option>
-        ${data.dishes.map(dish => option(dish.id,dish.name,line.dish_id)).join('')}
+        ${data.dishes.map(dish => option(dish.id,bookingDish(dish.id).name,line.dish_id)).join('')}
       </select>
       <div class="stepper">
         <button type="button" aria-label="Decrease quantity" data-step="-1">${icon('minus')}</button>
@@ -179,11 +298,19 @@ function renderLive() {
   const needs = new Map()
   items.forEach((line, i) => {
     const dish = dishById(line.dish_id)
-    const price = dish ? dish.price_paise * line.quantity : 0
+    const booked = editing?.items.find(item=>item.dish_id === line.dish_id)
+    let remaining = line.quantity, price = 0
+    for (const batch of booked?.batches || []) {
+      const kept = Math.min(remaining,batch.quantity)
+      price += kept * batch.price_paise
+      units += kept * batch.time_units
+      remaining -= kept
+    }
+    if (dish) price += dish.price_paise * remaining
     all('#lines .amount')[i].textContent = dish ? money(price) : '—'
     if (!dish) return
     total += price
-    units += line.quantity * dish.time_units
+    units += remaining * dish.time_units
     for (const part of dish.recipe) {
       needs.set(part.ingredient_id, (needs.get(part.ingredient_id) || 0) + part.amount * line.quantity)
     }
@@ -193,14 +320,14 @@ function renderLive() {
   let shortages = 0
   for (const [id, need] of needs) {
     const row = stockById(id)
-    if (!data.allow_expected_deliveries && need > row.free) {
+    if (!editing && !data.allow_expected_deliveries && need > row.free) {
       shortages++
       alerts.push(`Restock ${quantity(need - row.free, row.unit)} of ${escape(row.name)}.`)
     }
   }
   $('#live').innerHTML = !total ? '' : `<div class="stats">
     <span>${icon('clock-3')}${units} time units</span>
-    <span>${icon('boxes')}${data.allow_expected_deliveries ? 'Review to check dated supply' : shortages ? 'Stock short' : 'Ingredients available'}</span></div>
+    <span>${icon('boxes')}${editing || data.allow_expected_deliveries ? 'Review to check dated supply' : shortages ? 'Stock short' : 'Ingredients available'}</span></div>
     ${alerts.length ? `<div class="warn">${alerts.join('<br>')}</div>` : ''}`
 }
 
@@ -212,6 +339,12 @@ function stopReading() {
 }
 
 function clearDraft() {
+  editing = activeMessage = null
+  $('#editing').hidden = true
+  $('#phone').required = true
+  $('#phone').placeholder = '+91 98765 43210'
+  $('#extract').hidden = $('#example').hidden = $('#source-details').hidden = false
+  $('#lookup').hidden = !data.inbox_enabled
   stopReading()
   $('#draft').reset()
   $('#window').value = ''
@@ -268,9 +401,11 @@ function receipt(result) {
   const record = result.order
   const line = record.items.map(item => item.quantity + ' × ' + item.name).join(', ')
   const reply = `Hi ${record.name}, your order ${orderNo(record.id)} is ${record.status} for ${dateText(record.pickup_date)}. ${line}. Total ${money(record.total_paise)}.`
-  modal(result.replayed ? 'Order already saved' : 'Order confirmed',
-    `<div class="notice">${orderNo(record.id)} · ${escape(record.name)} · ${money(record.total_paise)}</div>
-    <label>Customer reply<textarea id="reply" rows="4">${escape(reply)}</textarea></label>
+  const updated = record.revision > 1
+  const adjustment = updated ? ' '+settlementText(record)+'.' : ''
+  modal(result.replayed ? 'Order already saved' : updated ? 'Order updated' : 'Order confirmed',
+    `<div class="notice">${orderNo(record.id)} · ${escape(record.name)} · ${money(record.total_paise)} · ${escape(record.customer_ref)}${escape(adjustment)}</div>
+    <label>Customer reply<textarea id="reply" rows="4">${escape(reply + (updated && record.collect_paise ? ' Please pay '+money(record.collect_paise)+' more.' : updated && record.refund_due_paise ? ' A refund of '+money(record.refund_due_paise)+' is due.' : ''))}</textarea></label>
     <button id="copy" type="button" class="link">${icon('copy')}Copy reply for WhatsApp</button>`,
     'View orders', async () => {
       $('#dialog').close()
@@ -298,7 +433,9 @@ function review(plan, basket) {
   const matching = plan.duplicate
   const blocked = !plan.available
   const title = blocked ? 'Order blocked' : matching ? 'Possible duplicate' : 'Review order'
-  const lines = plan.items.map(line => `${line.quantity} × ${escape(line.dish_name)}`).join(', ')
+  const lines = plan.items.flatMap(line => (line.batches || [line]).map(batch =>
+    `${batch.quantity} × ${escape(batch.name || line.dish_name)} at ${money(batch.price_paise)} · ${batch.time_units} units each`
+  )).join('<br>')
   const duplicate = matching ? `<div class="warn">Order ${orderNo(matching.id)} already has these dishes, quantities, customer and date.
     ${blocked ? '' : '<label class="switch"><input id="repeat" type="checkbox" required>Customer requested a separate order</label>'}</div>` : ''
   const details = plan.ingredients.map(row =>
@@ -316,12 +453,14 @@ function review(plan, basket) {
      <div>${lines}</div><span>${escape(basket.notes)}</span>
      <div>${plan.time_units} time units · ${escape(plan.customer_ref)}</div></div>
      ${plan.known_name && plan.known_name !== basket.name ? `<div class="warn">Phone previously saved as ${escape(plan.known_name)}. Check the customer details.</div>` : ''}
+     ${plan.order_id ? `<p>${orderNo(plan.order_id)} · ${money(plan.previous_total_paise)} → ${money(plan.total_paise)} · ${settlementText(plan)}</p>` : ''}
      ${duplicate}${time}${alternatives}${work}
      <div class="breakdown"><h3>Ingredients to reserve</h3>${details}</div>`,
-    blocked ? '' : matching ? 'Confirm separate order' : 'Confirm order', blocked ? null : async () => {
+    blocked ? '' : plan.order_id ? 'Done · Update order' : matching ? 'Confirm separate order' : 'Done · Confirm order', blocked ? null : async () => {
       let result
       try {
-        result = await api('orders',{...basket,quote:plan.quote,repeat_of:matching?.id || null})
+        result = await api(plan.order_id ? 'orders/'+plan.order_id : 'orders',
+          {...basket,quote:plan.quote,repeat_of:matching?.id || null},plan.order_id ? 'PUT' : 'POST')
       } catch (error) {
         if (error.plan) return review(error.plan,basket)
         throw error
@@ -337,13 +476,13 @@ $('#draft').onsubmit = async event => {
   stopReading()
   if (!selected) return showError(new Error('Choose a pickup date to continue.'))
   const basket = {
-    name:$('#name').value.trim(), phone:$('#phone').value.trim(), source_id:$('#source').value.trim(),
+    name:$('#name').value.trim(), phone:$('#phone').value.trim() || undefined, inbox_id:activeMessage?.id, revision:editing?.revision, source_id:$('#source').value.trim(),
     slot_id:Number($('#window').value) || undefined,
     notes:$('#notes').value.trim(), pickup_date:selected, items:structuredClone(items), request_key:requestKey
   }
   $('#check').disabled = true
   try {
-    review(await api('preview',basket),basket)
+    review(await api(editing ? 'orders/'+editing.id+'/preview' : 'preview',basket),basket)
   } catch (error) {
     showError(error)
   } finally {
@@ -402,13 +541,14 @@ function renderOrders() {
         ${order.repeat_of ? ' · Repeat of '+orderNo(order.repeat_of) : ''}</p>
         <div class="row"><p>${order.items.map(line => line.quantity+' × '+escape(line.name)).join(', ')}</p><strong>${money(order.total_paise)}</strong></div>
         ${data.legacy ? '' : `<p>Paid ${money(order.paid_paise)} · Pending ${money(order.pending_paise)} · Refunded ${money(order.refunded_paise)} · Due ${money(order.balance_due_paise)}</p>`}
+        ${order.refund_due_paise ? `<div class="warn">Refund due · ${money(order.refund_due_paise)}</div>` : ''}
         ${order.notes ? `<p>${escape(order.notes)}</p>` : ''}
         <div class="breakdown">${order.work.map(task =>
           `<p>${dateText(task.date)}${hours(task)} · ${escape(order.items.find(item => item.dish_id === task.dish_id).name)} ·
           ${task.stage === 'prep' ? 'Prep' : 'Finish'} · ${task.units} units ${task.complete ? '· Done' : ''}</p>`
         ).join('')}</div>
         <div class="actions">
-          ${order.status !== 'cancelled' && order.total_paise > order.paid_paise + order.pending_paise ?
+          ${order.status !== 'cancelled' && (order.collect_paise ?? (order.total_paise - order.paid_paise - order.pending_paise)) > 0 ?
             `<button class="link" data-id="${order.id}" data-action="payment">Record payment</button>` : ''}
           ${!started && order.payments?.some(p => p.refundable_paise) ?
             `<button class="link" data-id="${order.id}" data-action="refund">Record refund</button>` : ''}
@@ -432,7 +572,7 @@ function renderOrders() {
       cancel:'Release all ingredient holds and time units for this order?'
     }
     modal(names[action]+' '+orderNo(order.id), `<p>${explanation[action]}</p>`,names[action],
-      () => save('orders/'+order.id+'/stage',{action,production_date}))
+      () => save('orders/'+order.id+'/stage',{action,production_date,revision:order.revision}))
   })
 }
 
@@ -520,7 +660,8 @@ function recordMoney(order, action) {
   const refund = action === 'refund'
   const key = uuid()
   const refundable = order.payments.filter(p => p.refundable_paise)
-  const amount = refund ? refundable[0].refundable_paise : order.total_paise - order.paid_paise - order.pending_paise
+  const refundAmount = row => Math.min(row.refundable_paise, order.refund_due_paise || row.refundable_paise)
+  const amount = refund ? refundAmount(refundable[0]) : (order.collect_paise ?? order.total_paise - order.paid_paise - order.pending_paise)
   modal((refund ? 'Record refund ' : 'Record payment ')+orderNo(order.id), `
     <p>Record money already ${refund ? 'returned to the customer' : 'received'}. Qumi does not transfer funds.</p>
     ${refund ? `<label>Payment<select id="original-payment">${refundable.map(p =>
@@ -537,7 +678,7 @@ function recordMoney(order, action) {
       return save('orders/'+order.id+'/payments',{...fields,provider_txn_ref:ref})
     })
   if (refund) $('#original-payment').onchange = event => {
-    $('#money-amount').value = refundable.find(p=>p.id === Number(event.target.value)).refundable_paise/100
+    $('#money-amount').value = refundAmount(refundable.find(p=>p.id === Number(event.target.value)))/100
   }
 }
 

@@ -14,17 +14,19 @@ import phonenumbers
 from fastapi import HTTPException
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import select
+from sqlalchemy import delete, select
 
 from .db import (
     Capacity,
     CapacitySlot,
     Customer,
     Dish,
+    InboxMessage,
     Ingredient,
     Inventory,
     Movement,
     Order,
+    OrderChange,
     OrderLine,
     Payment,
     PrepRule,
@@ -101,7 +103,8 @@ class Line(Input):
 
 class Basket(Input):
     name: Label
-    phone: str = Field(min_length=7, max_length=32)
+    phone: str | None = Field(default=None, min_length=7, max_length=32)
+    inbox_id: PositiveID | None = None
     pickup_date: date
     items: list[Line] = Field(min_length=1, max_length=50)
     notes: str = Field(default="", max_length=350)
@@ -129,7 +132,16 @@ class Confirmation(Basket):
     repeat_of: PositiveID | None = None
 
 
-def schedule(db, start):
+class Amendment(Basket):
+    revision: PositiveID
+
+
+class ApprovedAmendment(Amendment):
+    quote: str = Field(pattern=r"^[0-9a-f]{64}$")
+    repeat_of: PositiveID | None = None
+
+
+def schedule(db, start, exclude=None):
     days = dates(start)
     limits = {
         row.pickup_date: row.units
@@ -148,6 +160,7 @@ def schedule(db, start):
         .join(Order)
         .where(
             Order.status != "cancelled",
+            ProductionWork.order_id != exclude,
             ProductionWork.production_date.between(
                 min(weeks), max(weeks) + timedelta(days=6)
             ),
@@ -172,13 +185,17 @@ def schedule(db, start):
     ]
 
 
-def inventory(db, start):
+def inventory(db, start, exclude=None):
     # A late unprepared order still holds stock. Calendar rollover cannot release it.
     held = defaultdict(Counter)
     query = (
         select(ProductionWork)
         .join(Order)
-        .where(Order.status == "confirmed", ProductionWork.complete.is_(False))
+        .where(
+            Order.status == "confirmed",
+            ProductionWork.complete.is_(False),
+            ProductionWork.order_id != exclude,
+        )
     )
     for task in db.scalars(query):
         for item, amount in task.materials.items():
@@ -234,13 +251,14 @@ def projection_problem(db, start, items=None):
     )
 
 
-def capacity_slots(db, start):
+def capacity_slots(db, start, exclude=None):
     used = Counter()
     for slot_id, units in db.execute(
         select(ProductionWork.slot_id, ProductionWork.units)
         .join(Order)
         .where(
             ProductionWork.slot_id.is_not(None),
+            ProductionWork.order_id != exclude,
             Order.status != "cancelled",
             ProductionWork.production_date.in_(dates(start)),
         )
@@ -340,9 +358,12 @@ def payment_summaries(db, order_ids):
     # Aggregate independently so several refunds cannot multiply a payment.
     refunded = Counter()
     reserved = Counter()
+    pending_refunds = Counter()
     for row in db.scalars(select(Refund).where(Refund.order_id.in_(order_ids))):
         if row.status == "processed":
             refunded[row.order_id] += row.amount_paise
+        if row.status == "pending":
+            pending_refunds[row.order_id] += row.amount_paise
         if row.status != "failed":
             reserved[row.payment_id] += row.amount_paise
     payments = defaultdict(list)
@@ -360,17 +381,27 @@ def payment_summaries(db, order_ids):
                 else 0,
             }
         )
-    return payments, refunded
+    return payments, refunded, pending_refunds
+
+
+def settlement(total, paid, refunded, pending, pending_refund):
+    difference = total - paid + refunded
+    return {
+        "balance_due_paise": max(0, difference),
+        "collect_paise": max(0, difference - pending),
+        "refund_due_paise": max(0, -difference - pending_refund),
+    }
 
 
 def order_view(order, lines, summaries):
-    payments, refunded = summaries
+    payments, refunded, pending_refunds = summaries
     transactions = payments[order.id]
-    total = sum(line.price_paise * line.quantity for line in lines)
+    total = sum(line.subtotal for line in lines)
     paid = sum(p["amount_paise"] for p in transactions if p["status"] == "captured")
     pending = sum(p["amount_paise"] for p in transactions if p["status"] == "pending")
     return {
         "id": order.id,
+        "revision": order.revision,
         "name": order.customer_name,
         "customer_ref": order.customer_id[:10],
         "pickup_date": order.pickup_date,
@@ -380,6 +411,8 @@ def order_view(order, lines, summaries):
         "items": [
             {
                 "name": line.dish_name,
+                "batches": breakdown(line.amounts()),
+                "subtotal_paise": line.subtotal,
                 "quantity": line.quantity,
                 "dish_id": line.dish_id,
                 "price_paise": line.price_paise,
@@ -392,10 +425,15 @@ def order_view(order, lines, summaries):
         "paid_paise": paid,
         "pending_paise": pending,
         "refunded_paise": refunded[order.id],
-        "balance_due_paise": 0
-        if order.status == "cancelled"
-        else total - paid + refunded[order.id],
-        "time_units": sum(line.time_units * line.quantity for line in lines),
+        "pending_refund_paise": pending_refunds[order.id],
+        **settlement(
+            0 if order.status == "cancelled" else total,
+            paid,
+            refunded[order.id],
+            pending,
+            pending_refunds[order.id],
+        ),
+        "time_units": sum(line.workload for line in lines),
     }
 
 
@@ -456,60 +494,222 @@ def order_list(db, start):
     ]
 
 
-def checkout(db, key, basket: Basket, start, *, commit=False):
-    """Run the same checks for preview and placement, under a write lock for placement."""
-    cid = customer_id(key, basket.phone)
+def identify(db, key, phone, inbox_id=None):
+    cid = customer_id(key, phone) if phone else None
+    message = None
+    if inbox_id:
+        message = db.get(InboxMessage, inbox_id)
+        if not message or message.dismissed or (cid and cid != message.customer_id):
+            raise HTTPException(404, "Message unavailable for this customer.")
+        cid = message.customer_id
+    if not cid:
+        raise HTTPException(
+            422, "Enter the customer's phone number or select a message."
+        )
+    return cid, message
+
+
+def editable_order(db, order_id, cid, revision):
+    order = db.get(Order, order_id)
+    if not order or order.customer_id != cid:
+        raise HTTPException(404, "Order unavailable for this customer.")
+    view = get_order(db, order)
+    label = f"Order #{order_id} · {order.customer_name} · {cid[:10]}"
+    if order.status != "confirmed" or any(t["complete"] for t in view["work"]):
+        raise HTTPException(
+            409, f"{label} cannot be changed or cancelled now. Place a new order."
+        )
+    if order.revision != revision:
+        raise HTTPException(409, f"{label} changed. Reload before reviewing.")
+    return order, view
+
+
+def legacy_batch(line, tasks, current, pickup):
+    """Old orders have frozen production totals but no per-unit breakdown."""
+    recipe = []
+    batch = dict(
+        current,
+        quantity=line.quantity,
+        name=line.dish_name,
+        version=None,
+        price_paise=line.price_paise,
+        time_units=line.time_units,
+        prep_units=0,
+    )
+    for task in tasks:
+        if task.units % line.quantity:
+            raise HTTPException(409, "Cannot split the original workload safely.")
+        if task.stage == "prep":
+            gap = (pickup - task.production_date).days
+            batch.update(
+                prep_units=task.units // line.quantity,
+                prep_date=task.production_date.isoformat(),
+                lag_days=gap,
+                advance_days=gap,
+            )
+        for ingredient, amount in task.materials.items():
+            if amount % line.quantity:
+                raise HTTPException(
+                    409, "Cannot split the original ingredient totals safely."
+                )
+            recipe.append(
+                {
+                    "ingredient_id": int(ingredient),
+                    "amount": amount // line.quantity,
+                    "stage": task.stage,
+                }
+            )
+    if not recipe:
+        raise HTTPException(
+            409, "This legacy order lacks per-dish ingredient quantities."
+        )
+    batch["recipe"] = recipe
+    return batch
+
+
+def booked_batches(db, order, basket, dishes):
+    requested = {line.dish_id for line in basket.items}
+    lines = list(db.scalars(select(OrderLine).where(OrderLine.order_id == order.id)))
+    if any(line.batches is None and line.dish_id in requested for line in lines):
+        tasks = defaultdict(list)
+        for task in db.scalars(
+            select(ProductionWork).where(ProductionWork.order_id == order.id)
+        ):
+            tasks[task.dish_id].append(task)
+        # Very old backfills put all materials on the first line. Never guess the split.
+        if any(not any(t.materials for t in tasks[line.dish_id]) for line in lines):
+            raise HTTPException(
+                409, "This legacy order lacks per-dish ingredient quantities."
+            )
+    result = {}
+    for line in lines:
+        if line.dish_id in requested:
+            result[line.dish_id] = line.batches or [
+                legacy_batch(
+                    line, tasks[line.dish_id], dishes[line.dish_id], order.pickup_date
+                )
+            ]
+    return result
+
+
+def allocate_batches(line, booked, current):
+    remaining = line.quantity
+    batches = []
+    for original in booked:
+        keep = min(remaining, original["quantity"])
+        batches.append(dict(original, quantity=keep))
+        remaining -= keep
+        if not remaining:
+            break
+    if remaining:
+        if not current or not current["recipe"]:
+            raise HTTPException(422, "Choose a dish with a complete recipe.")
+        batches.append(dict(current, quantity=remaining))
+    return batches
+
+
+def breakdown(batches):
+    keys = ("name", "quantity", "price_paise", "time_units", "version")
+    return [{key: b.get(key) for key in keys} for b in batches]
+
+
+def check_replay(db, model, request_key, source, payload):
+    lookup = model.request_key == request_key
+    if source:
+        lookup = lookup | (model.source_digest == source)
+    matches = list(db.scalars(select(model).where(lookup)))
+    if not matches:
+        return None
+    if len(matches) != 1 or matches[0].request_digest != payload:
+        raise HTTPException(
+            409, "Request or message ID already used for different order details."
+        )
+    return matches[0]
+
+
+def checkout(db, key, basket: Basket, start, *, commit=False, order_id=None):
+    cid, message = identify(db, key, basket.phone, basket.inbox_id)
+    if message and basket.source_id:
+        raise HTTPException(422, "The inbox already identifies the original message.")
     lines = [line.model_dump() for line in basket.items]
     signature = digest(key, "order", [cid, basket.pickup_date.isoformat(), lines])
     source = digest(key, "source", basket.source_id) if basket.source_id else None
+    if message:
+        source = message.source_digest
+    elif source and db.scalar(
+        select(InboxMessage.id).where(InboxMessage.source_digest == source)
+    ):
+        raise HTTPException(409, "Open this message in the inbox.")
     request_data = [signature, basket.name, basket.notes, source]
     if basket.slot_id is not None:
         request_data.append(basket.slot_id)
-    payload = digest(key, "request", request_data)
+    if order_id is not None:
+        request_data.extend([order_id, basket.revision])
+    payload = digest(key, "amend" if order_id is not None else "request", request_data)
     request_key = str(basket.request_key)
-    lookup = Order.request_key == request_key
-    if source:
-        lookup = lookup | (Order.source_digest == source)
-    prior = list(db.scalars(select(Order).where(lookup)))
-    if prior:
-        if len(prior) != 1 or prior[0].request_digest != payload:
+    original = check_replay(db, Order, request_key, source, payload)
+    amendment = check_replay(db, OrderChange, request_key, source, payload)
+    if original or amendment:
+        saved = original or db.get(Order, amendment.order_id)
+        return {"order": get_order(db, saved), "replayed": True}
+    if message and message.order_id:
+        raise HTTPException(409, "This message has already been handled.")
+    previous = None
+    if order_id is not None:
+        order, previous = editable_order(db, order_id, cid, basket.revision)
+        if previous["pending_paise"] or previous["pending_refund_paise"]:
             raise HTTPException(
                 409,
-                "This request or message ID already belongs to a different order. Check Orders.",
+                "Wait for the pending payment or refund before changing this order.",
             )
-        return {"order": get_order(db, prior[0]), "replayed": True}
 
     check_day(basket.pickup_date, start)
     duplicate = db.scalar(
         select(Order)
-        .where(Order.fingerprint == signature, Order.status != "cancelled")
+        .where(
+            Order.fingerprint == signature,
+            Order.status != "cancelled",
+            Order.id != order_id,
+        )
         .order_by(Order.id.desc())
         .limit(1)
     )
     dishes = {dish["id"]: dish for dish in menu(db)}
+    booked = booked_batches(db, order, basket, dishes) if previous else {}
     required = Counter()
     snapshots = []
+    offers = []
     total = units = 0
     for line in basket.items:
-        dish = dishes.get(line.dish_id)
-        if not dish or not dish["recipe"]:
-            raise HTTPException(422, "Choose a dish with a complete recipe.")
-        total += line.quantity * dish["price_paise"]
-        units += line.quantity * dish["time_units"]
+        current = dishes.get(line.dish_id)
+        batches = allocate_batches(line, booked.get(line.dish_id, []), current)
+        first = batches[0]
         snapshots.append(
             {
-                "dish_id": dish["id"],
-                "dish_name": dish["name"],
+                "dish_id": line.dish_id,
+                "dish_name": first["name"],
                 "quantity": line.quantity,
-                "price_paise": dish["price_paise"],
-                "time_units": dish["time_units"],
+                "price_paise": first["price_paise"],
+                "time_units": first["time_units"],
+                "batches": batches,
             }
         )
-        for row in dish["recipe"]:
-            required[row["ingredient_id"]] += row["amount"] * line.quantity
-    stocks = [row for row in inventory(db, start) if row["id"] in required]
-    days = schedule(db, start)
-    slots = capacity_slots(db, start)
+        for index, batch in enumerate(batches):
+            retained = index < len(booked.get(line.dish_id, []))
+            offers.append(
+                (
+                    batch,
+                    order.pickup_date if retained and previous else None,
+                    current["lead_days"],
+                )
+            )
+            total += batch["quantity"] * batch["price_paise"]
+            units += batch["quantity"] * batch["time_units"]
+            for row in batch["recipe"]:
+                required[row["ingredient_id"]] += row["amount"] * batch["quantity"]
+    stocks = [row for row in inventory(db, start, order_id) if row["id"] in required]
+    days = schedule(db, start, order_id)
+    slots = capacity_slots(db, start, order_id)
     incoming = incoming_by_day(db, start)
     day = next(slot for slot in days if slot["date"] == basket.pickup_date)
 
@@ -517,7 +717,7 @@ def checkout(db, key, basket: Basket, start, *, commit=False):
         return check_materials(work, stocks, days, incoming)
 
     def candidate(pickup):
-        work, reason = plan_work(basket, dishes, pickup, days, slots)
+        work, reason = plan_work(basket, offers, pickup, days, slots)
         if reason:
             return work, reason
         shortage = validate(work)
@@ -525,13 +725,17 @@ def checkout(db, key, basket: Basket, start, *, commit=False):
             # A different batch may need the last prep day to wait for a shipment.
             # Keep the original dated plan for a meaningful shortage if none fit.
             alternate, problem = plan_work(
-                basket, dishes, pickup, days, slots, validate
+                basket, offers, pickup, days, slots, validate
             )
             if not problem:
                 return alternate, None
         return work, shortage
 
     work, reason = candidate(basket.pickup_date)
+    for task in work:
+        batch = offers[task.pop("batch_index")][0]
+        if task["stage"] == "prep":
+            batch["prep_date"] = task["production_date"].isoformat()
     missing = Counter()
     remaining = {}
     for stock, _, balance in material_balances(work, stocks, days, incoming):
@@ -566,13 +770,19 @@ def checkout(db, key, basket: Basket, start, *, commit=False):
             ],
         ],
     )
+    if previous:
+        quote = digest(
+            key,
+            "change-quote",
+            [quote, previous["paid_paise"], previous["refunded_paise"]],
+        )
     customer = db.get(Customer, cid)
     result = {
         "total_paise": total,
         "time_units": units,
         "day": day,
         "ingredients": ingredients,
-        "items": snapshots,
+        "items": [{**row, "batches": breakdown(row["batches"])} for row in snapshots],
         "quote": quote,
         "available": has_stock and not reason,
         "work": work,
@@ -588,13 +798,29 @@ def checkout(db, key, basket: Basket, start, *, commit=False):
         "customer_ref": cid[:10],
         "known_name": customer.name if customer else None,
     }
+    if previous:
+        labels = ", ".join(
+            f"{row['quantity']} x {row['dish_name']}" for row in snapshots
+        )
+        label = f"Order #{order_id} · {basket.name} · {cid[:10]} · {labels}"
+        result.update(
+            order_id=order_id,
+            previous_total_paise=previous["total_paise"],
+            price_change_paise=total - previous["total_paise"],
+            **settlement(
+                total, previous["paid_paise"], previous["refunded_paise"], 0, 0
+            ),
+        )
+        if reason:
+            result["reason"] = f"{label}. Cannot change order. {reason}"
     if not commit:
         return result
     if not result["available"]:
         raise HTTPException(
             409,
             {
-                "message": "Insufficient stock or preparation time.",
+                "message": result["reason"]
+                or "Insufficient stock or preparation time.",
                 "plan": jsonable_encoder(result),
             },
         )
@@ -614,20 +840,37 @@ def checkout(db, key, basket: Basket, start, *, commit=False):
     if customer is None:
         db.add(Customer(id=cid, name=basket.name))
         db.flush()
-    order = Order(
-        customer_id=cid,
-        customer_name=basket.name,
-        pickup_date=basket.pickup_date,
-        status="confirmed",
-        notes=basket.notes,
-        fingerprint=signature,
-        request_key=request_key,
-        source_digest=source,
-        request_digest=payload,
-        repeat_of=basket.repeat_of,
-    )
-    db.add(order)
+    if previous:
+        db.add(
+            OrderChange(
+                order_id=order.id,
+                revision=order.revision,
+                request_key=request_key,
+                request_digest=payload,
+                source_digest=source,
+                previous=jsonable_encoder(previous),
+            )
+        )
+        for model in (ProductionWork, Reservation, OrderLine):
+            db.execute(delete(model).where(model.order_id == order.id))
+        order.revision += 1
+    else:
+        order = Order(
+            customer_id=cid,
+            status="confirmed",
+            request_key=request_key,
+            source_digest=source,
+            request_digest=payload,
+            repeat_of=basket.repeat_of,
+        )
+        db.add(order)
+    order.customer_name = basket.name
+    order.pickup_date = basket.pickup_date
+    order.notes = basket.notes
+    order.fingerprint = signature
     db.flush()
+    if message:
+        message.order_id = order.id
     for task in work:
         fields = {k: v for k, v in task.items() if k not in ("start_hour", "end_hour")}
         db.add(ProductionWork(order_id=order.id, **fields))
@@ -637,7 +880,13 @@ def checkout(db, key, basket: Basket, start, *, commit=False):
         for item, amount in required.items()
     )
     db.flush()
-    return {"order": get_order(db, order), "replayed": False}
+    saved = get_order(db, order)
+    response = {"order": saved, "replayed": False}
+    if previous:
+        response["alert"] = (
+            f"{label} updated. Total {total} paise. Collect {saved['collect_paise']} paise. Refund {saved['refund_due_paise']} paise."
+        )
+    return response
 
 
 def change_stage(
@@ -667,6 +916,11 @@ def change_stage(
     if action == "cancel" and any(t.complete for t in tasks):
         raise HTTPException(409, "Preparation already started.")
     if action == "prepare":
+        summary = get_order(db, order)
+        if summary["refund_due_paise"] or summary["pending_refund_paise"]:
+            raise HTTPException(
+                409, "Settle the outstanding refund before starting production."
+            )
         current_day = current_day or today()
         work_days = {t.production_date for t in tasks}
         if not work_days:

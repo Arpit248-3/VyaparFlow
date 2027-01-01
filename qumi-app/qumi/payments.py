@@ -103,14 +103,9 @@ def record_payment(db, key, order_id, data):
         if prior.request_digest != fingerprint:
             raise HTTPException(409, "Payment request changed.")
         return result(db, prior, True)
-    # Multiply in Python to avoid PostgreSQL int4 overflow on large orders.
     total = sum(
-        price * qty
-        for price, qty in db.execute(
-            select(OrderLine.price_paise, OrderLine.quantity).where(
-                OrderLine.order_id == order_id
-            )
-        )
+        line.subtotal
+        for line in db.scalars(select(OrderLine).where(OrderLine.order_id == order_id))
     )
     committed = (
         db.scalar(
@@ -121,6 +116,16 @@ def record_payment(db, key, order_id, data):
         )
         or 0
     )
+    if order.revision > 1:
+        # After a reduction and refund, a later increase can require a top-up.
+        committed -= (
+            db.scalar(
+                select(func.sum(Refund.amount_paise)).where(
+                    Refund.order_id == order_id, Refund.status == "processed"
+                )
+            )
+            or 0
+        )
     if committed + data.amount_paise > total:
         raise HTTPException(
             409, "Payment exceeds the order total including pending payments."

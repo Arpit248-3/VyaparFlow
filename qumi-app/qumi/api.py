@@ -19,9 +19,12 @@ from .db import (
     DATA,
     Capacity,
     Dish,
+    InboxMessage,
     Ingredient,
     Inventory,
     Movement,
+    Order,
+    OrderChange,
     PrepRule,
     Recipe,
     Shop,
@@ -39,10 +42,21 @@ from .deliveries import (
     receive_delivery,
     schedule_delivery,
 )
+from .inbox import (
+    DraftTarget,
+    Incoming,
+    Lookup,
+    matches,
+    pending,
+    reviewed_draft,
+    submit,
+)
 from .intake import Message, interpret
 from .orders import (
     MAX_STOCK,
+    Amendment,
     Amount,
+    ApprovedAmendment,
     Basket,
     Confirmation,
     Input,
@@ -52,6 +66,9 @@ from .orders import (
     change_stage,
     check_day,
     checkout,
+    editable_order,
+    get_order,
+    identify,
     inventory,
     menu,
     order_list,
@@ -124,6 +141,9 @@ class SettingsInput(Input):
 
 
 class Stage(Input):
+    revision: PositiveID | None = None
+    inbox_id: PositiveID | None = None
+    phone: str | None = Field(default=None, min_length=7, max_length=32)
     action: Literal["prepare", "fulfil", "cancel"]
     production_date: date | None = None
 
@@ -192,6 +212,7 @@ def create_app(url=None, key=None):
             shop = db.get(Shop, 1)
             return {
                 "name": shop.name,
+                "inbox_enabled": True,
                 "allow_expected_deliveries": shop.allow_expected_deliveries,
                 "deliveries": deliveries(db),
                 "slots": capacity_slots(db, start),
@@ -202,6 +223,82 @@ def create_app(url=None, key=None):
                 "dishes": menu(db),
                 "orders": order_list(db, start),
             }
+
+    @app.get("/api/catalog")
+    def catalog():
+        with session() as db:
+            start = today()
+            return {
+                "today": start,
+                "timezone": "Asia/Kolkata",
+                "dishes": [
+                    {"dish_id": d.id, "name": d.name}
+                    for d in db.scalars(select(Dish).order_by(Dish.id))
+                ],
+                "slots": capacity_slots(db, start),
+            }
+
+    @app.post("/api/inbox")
+    def submit_message(data: Incoming):
+        with session(write=True) as db:
+            return submit(db, app.state.key, data)
+
+    @app.get("/api/inbox")
+    def list_messages():
+        with session() as db:
+            return pending(db)
+
+    @app.post("/api/inbox/{inbox_id}/draft")
+    def draft_message(inbox_id: int, data: DraftTarget):
+        with session() as db:
+            return reviewed_draft(db, inbox_id, data)
+
+    @app.post("/api/inbox/{inbox_id}/dismiss")
+    def dismiss(inbox_id: int):
+        with session(write=True) as db:
+            message = db.get(InboxMessage, inbox_id)
+            if not message:
+                raise HTTPException(404, "Message unavailable.")
+            if message.order_id:
+                raise HTTPException(409, "Message already applied.")
+            message.dismissed = True
+            return {"dismissed": True}
+
+    @app.post("/api/orders/lookup")
+    def lookup(data: Lookup):
+        with session() as db:
+            cid, _ = identify(db, app.state.key, data.phone, data.inbox_id)
+            return matches(db, cid, data.order_id)
+
+    @app.get("/api/orders/{order_id}")
+    def order_details(order_id: int):
+        with session() as db:
+            order = db.get(Order, order_id)
+            if not order:
+                raise HTTPException(404, "Order unavailable.")
+            return {
+                **get_order(db, order),
+                "history": [
+                    {"changed_at": row.created_at, "previous": row.previous}
+                    for row in db.scalars(
+                        select(OrderChange)
+                        .where(OrderChange.order_id == order_id)
+                        .order_by(OrderChange.revision)
+                    )
+                ],
+            }
+
+    @app.post("/api/orders/{order_id}/preview")
+    def preview_change(order_id: int, data: Amendment):
+        with session() as db:
+            return checkout(db, app.state.key, data, today(), order_id=order_id)
+
+    @app.put("/api/orders/{order_id}")
+    def change_order(order_id: int, data: ApprovedAmendment):
+        with session(write=True) as db:
+            return checkout(
+                db, app.state.key, data, today(), commit=True, order_id=order_id
+            )
 
     @app.post("/api/interpret")
     def intake(data: Message):
@@ -222,9 +319,37 @@ def create_app(url=None, key=None):
     @app.post("/api/orders/{order_id}/stage")
     def stage(order_id: int, data: Stage):
         with session(write=True) as db:
-            return change_stage(
+            message = None
+            if data.inbox_id or data.phone:
+                if data.action != "cancel" or not data.revision:
+                    raise HTTPException(
+                        422, "Message cancellation requires the reviewed revision."
+                    )
+                cid, message = identify(db, app.state.key, data.phone, data.inbox_id)
+                if message and message.order_id:
+                    if (
+                        message.order_id != order_id
+                        or db.get(Order, order_id).status != "cancelled"
+                    ):
+                        raise HTTPException(
+                            409, "This message has already been handled."
+                        )
+                    return get_order(db, db.get(Order, order_id))
+                editable_order(db, order_id, cid, data.revision)
+            elif data.revision:
+                order = db.get(Order, order_id)
+                if not order:
+                    raise HTTPException(404, "Order unavailable.")
+                if order.revision != data.revision:
+                    raise HTTPException(
+                        409, "Order changed. Review the current order first."
+                    )
+            result = change_stage(
                 db, order_id, data.action, data.production_date, today()
             )
+            if message:
+                message.order_id = order_id
+            return result
 
     @app.post("/api/orders/{order_id}/payments")
     def payment(order_id: int, data: PaymentInput):

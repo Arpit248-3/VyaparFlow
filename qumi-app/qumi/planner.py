@@ -10,17 +10,17 @@ def monday(day):
     return day - timedelta(days=day.weekday())
 
 
-def plan_work(basket, dishes, pickup, days, slots=(), validate=None):
+def plan_work(basket, offers, pickup, days, slots=(), validate=None):
     start = days[0]["date"]
     daily = {slot["date"]: slot["free"] for slot in days}
     weekly = {slot["week_start"]: slot["week_free"] for slot in days}
     work, batches = [], []
-    for line in basket.items:
-        dish = dishes[line.dish_id]
-        if (pickup - start).days < dish["lead_days"]:
+    for index, (dish, original_pickup, lead_days) in enumerate(offers):
+        retained = pickup == original_pickup
+        if not retained and (pickup - start).days < lead_days:
             return (
                 [],
-                f"{dish['name']} requires {dish['lead_days']} days of booking notice.",
+                f"{dish['name']} requires {lead_days} days of booking notice.",
             )
         for stage, units in (
             ("finish", dish["time_units"] - dish["prep_units"]),
@@ -29,11 +29,12 @@ def plan_work(basket, dishes, pickup, days, slots=(), validate=None):
             if not units:
                 continue
             task = {
-                "dish_id": line.dish_id,
+                "dish_id": dish["id"],
+                "batch_index": index,
                 "stage": stage,
-                "units": units * line.quantity,
+                "units": units * dish["quantity"],
                 "materials": {
-                    str(row["ingredient_id"]): row["amount"] * line.quantity
+                    str(row["ingredient_id"]): row["amount"] * dish["quantity"]
                     for row in dish["recipe"]
                     if row["stage"] == stage
                 },
@@ -56,6 +57,10 @@ def plan_work(basket, dishes, pickup, days, slots=(), validate=None):
                     for n in range(dish["lag_days"], dish["advance_days"] + 1)
                     if pickup - timedelta(days=n) >= start
                 ]
+                if retained:
+                    options = [
+                        day for day in options if day.isoformat() == dish["prep_date"]
+                    ]
                 if not options:
                     return (
                         [],
@@ -85,6 +90,8 @@ def plan_work(basket, dishes, pickup, days, slots=(), validate=None):
 
     # Place constrained batches first. Try the latest valid day, backtracking if
     # it leaves a later batch without a day. A line's prep batch stays together.
+    if len(batches) > 400:
+        return [], "Too many prep batches. Split the request."
     batches.sort(key=lambda pair: (len(pair[0]), -pair[1]["units"]))
     failed = set()
     budget = 20000

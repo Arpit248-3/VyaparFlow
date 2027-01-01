@@ -164,3 +164,10 @@ th:first-child,td:first-child{text-align:left;font-weight:600;position:sticky;le
  .small{flex-wrap:wrap}.heading .primary{flex-shrink:0}.heading p{max-width:220px}
  #modal-form{padding:18px}#shop{max-width:57%}#date-label{font-size:12px}
 }
+
+.inbox,#editing{margin-bottom:18px}
+.inbox summary{font-weight:650;color:var(--deep);cursor:pointer}
+.inbox .row{margin:12px 0}
+#requests .row{border-top:1px solid var(--line);padding:12px 0;overflow-wrap:anywhere;flex-wrap:wrap}
+#requests .row p{flex:1;min-width:180px}
+#editing{overflow-wrap:anywhere}

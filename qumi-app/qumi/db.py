@@ -111,6 +111,7 @@ class Order(Base):
     request_key: Mapped[str] = mapped_column(unique=True)
     request_digest: Mapped[str]
     source_digest: Mapped[str | None] = mapped_column(unique=True)
+    revision: Mapped[int] = mapped_column(default=1, server_default="1")
     fingerprint: Mapped[str] = mapped_column(index=True)
     repeat_of: Mapped[int | None] = mapped_column(ForeignKey("orders.id"))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
@@ -124,12 +125,32 @@ class OrderLine(Base):
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), primary_key=True)
     dish_id: Mapped[int] = mapped_column(ForeignKey("dishes.id"), primary_key=True)
     dish_name: Mapped[str]
+    # Oldest first. Each batch records the offer accepted for those units.
+    batches: Mapped[list | None] = mapped_column(JSON)
     quantity: Mapped[int]
     price_paise: Mapped[int]
     time_units: Mapped[int]
     __table_args__ = (
         CheckConstraint("quantity > 0 AND price_paise > 0 AND time_units > 0"),
     )
+
+    def amounts(self):
+        return self.batches or [
+            {
+                "quantity": self.quantity,
+                "price_paise": self.price_paise,
+                "time_units": self.time_units,
+                "name": self.dish_name,
+            }
+        ]
+
+    @property
+    def subtotal(self):
+        return sum(b["price_paise"] * b["quantity"] for b in self.amounts())
+
+    @property
+    def workload(self):
+        return sum(b["time_units"] * b["quantity"] for b in self.amounts())
 
 
 class Reservation(Base):
@@ -215,6 +236,30 @@ class UTCDateTime(TypeDecorator):
         return (
             value.replace(tzinfo=UTC) if value.tzinfo is None else value.astimezone(UTC)
         )
+
+
+class InboxMessage(Base):
+    __tablename__ = "inbox_messages"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    source_digest: Mapped[str] = mapped_column(unique=True)
+    customer_id: Mapped[str] = mapped_column(String(64))
+    proposal: Mapped[dict] = mapped_column(JSON)
+    order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"))
+    dismissed: Mapped[bool] = mapped_column(default=False)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+
+
+class OrderChange(Base):
+    __tablename__ = "order_changes"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"), index=True)
+    revision: Mapped[int]
+    request_key: Mapped[str] = mapped_column(unique=True)
+    request_digest: Mapped[str]
+    source_digest: Mapped[str | None] = mapped_column(unique=True)
+    previous: Mapped[dict] = mapped_column(JSON)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
+    __table_args__ = (UniqueConstraint("order_id", "revision"),)
 
 
 class Payment(Base):
@@ -322,6 +367,12 @@ class CapacitySlot(Base):
 
 def upgrade_columns(db):
     schema = inspect(db.connection())
+    if "batches" not in {c["name"] for c in schema.get_columns("order_lines")}:
+        db.execute(text("ALTER TABLE order_lines ADD COLUMN batches JSON"))
+    if "revision" not in {c["name"] for c in schema.get_columns("orders")}:
+        db.execute(
+            text("ALTER TABLE orders ADD COLUMN revision INTEGER DEFAULT 1 NOT NULL")
+        )
     if "allow_expected_deliveries" not in {
         c["name"] for c in schema.get_columns("shop")
     }:
@@ -357,7 +408,7 @@ def backfill_work(db):
                     dish_id=line.dish_id,
                     production_date=order.pickup_date,
                     stage="finish",
-                    units=line.time_units * line.quantity,
+                    units=line.workload,
                     materials=holds,
                     complete=order.status in ("prepared", "fulfilled"),
                 )
