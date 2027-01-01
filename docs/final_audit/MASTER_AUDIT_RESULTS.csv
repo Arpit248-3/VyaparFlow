@@ -1,0 +1,9 @@
+Suite,Category,Passed,Failed,Skipped,Status,Command_Or_Evidence
+pytest_backend,Backend Unit Integration & Master Scenarios (Groups A-L),217,0,32,PASS_WITH_EXPLICIT_EXTERNAL_SKIPS,"python -m pytest tests/backend -p no:cacheprovider"
+postgresql_18_3,PostgreSQL 18.3 Concurrency & Transaction Integrity,8,0,0,PASS,"python scripts/postgres_audit.py"
+playwright_chromium,Browser E2E Acceptance (5 Themes x Multi-Viewport x Golden Day),60,0,0,PASS,"npm run browser"
+vitest,Frontend Locale Completeness & Theme Contrast AA,5,0,0,PASS,"npx vitest run"
+live_ai_eval,Refreshed Live AI Evaluation (gemini-3.5-flash-lite),9,0,0,PASS,"docs/final_audit/LIVE_AI_EVALUATION_RESULTS.json"
+workspace_benchmark,Concurrent Read Benchmark (4 workers / 40 requests),40,0,0,PASS,"python scripts/workspace_benchmark.py (p50=100.4ms p95=220.18ms)"
+static_security,Ruff + Alembic + ESLint + Vite Build + Release Audit + npm/OSV,6,0,0,PASS,"scripts/release_audit.py (286 files / 28 assets; 0 npm vulns)"
+regional_voice_r5,Regional WAV Speech Accuracy & Physical Mic & Native Review,0,0,3,PENDING_EXTERNAL,"MANUAL_PENDING_CHECKLIST.md"

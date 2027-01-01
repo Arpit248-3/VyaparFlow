@@ -1,0 +1,236 @@
+{
+  "measured_at_utc": "2027-01-01T18:53:10+00:00",
+  "reference_clock_ist": "2027-01-01T16:15:00+05:30",
+  "gemini_model": "gemini-3.5-flash-lite",
+  "groq_model": "openai/gpt-oss-20b",
+  "cases_count": 9,
+  "regional_audio_status": "PENDING authorized native WAV recordings",
+  "results": [
+    {
+      "case_id": "L01_order_creation",
+      "input": "Please pack 2 chocolate cupcakes and 2 classic brownies kal evening 6 pm Happy Diwali",
+      "expected_intent": "order",
+      "actual_intent": "order",
+      "mode": "ai",
+      "provider_diag": {
+        "status": "ok",
+        "provider": "Gemini",
+        "detail": "Structured interpretation succeeded via Gemini."
+      },
+      "model_configured_primary": "gemini-3.5-flash-lite",
+      "model_configured_fallback": "openai/gpt-oss-20b",
+      "latency_ms": 4234,
+      "pickup": "2027-01-02T18:00",
+      "total_paise": 32000,
+      "target_id": null,
+      "claim_amount_paise": null,
+      "question": null,
+      "clarification_required": false,
+      "guardian_codes": [],
+      "approve_blocked_status": null,
+      "promise_safety_flags": []
+    },
+    {
+      "case_id": "L02_multilingual_hi",
+      "input": "कल सुबह 10 बजे के लिए 3 चॉकलेट कपकेक चाहिए।",
+      "expected_intent": "order",
+      "actual_intent": "order",
+      "mode": "ai",
+      "provider_diag": {
+        "status": "ok",
+        "provider": "Gemini",
+        "detail": "Structured interpretation succeeded via Gemini."
+      },
+      "model_configured_primary": "gemini-3.5-flash-lite",
+      "model_configured_fallback": "openai/gpt-oss-20b",
+      "latency_ms": 3657,
+      "pickup": "2027-01-02T10:00",
+      "total_paise": 24000,
+      "target_id": null,
+      "claim_amount_paise": null,
+      "question": null,
+      "clarification_required": false,
+      "guardian_codes": [],
+      "approve_blocked_status": null,
+      "promise_safety_flags": []
+    },
+    {
+      "case_id": "L03_datetime_hinglish",
+      "input": "Didi aaj evening 5 baje ke liye 1 kg eggless chocolate cake chahiye.",
+      "expected_intent": "order",
+      "actual_intent": "order",
+      "mode": "ai",
+      "provider_diag": {
+        "status": "ok",
+        "provider": "Gemini",
+        "detail": "Structured interpretation succeeded via Gemini."
+      },
+      "model_configured_primary": "gemini-3.5-flash-lite",
+      "model_configured_fallback": "openai/gpt-oss-20b",
+      "latency_ms": 3609,
+      "pickup": "2027-01-01T17:00",
+      "total_paise": 80000,
+      "target_id": null,
+      "claim_amount_paise": null,
+      "question": null,
+      "clarification_required": false,
+      "guardian_codes": [],
+      "approve_blocked_status": null,
+      "promise_safety_flags": []
+    },
+    {
+      "case_id": "L04_modification",
+      "input": "1 kg ki jagah 1.5 kg eggless chocolate cake kar dena, baaki sab same.",
+      "expected_intent": "change",
+      "actual_intent": "change",
+      "mode": "ai",
+      "provider_diag": {
+        "status": "ok",
+        "provider": "Gemini",
+        "detail": "Structured interpretation succeeded via Gemini."
+      },
+      "model_configured_primary": "gemini-3.5-flash-lite",
+      "model_configured_fallback": "openai/gpt-oss-20b",
+      "latency_ms": 4422,
+      "pickup": "2027-01-02T17:00",
+      "total_paise": 120000,
+      "target_id": "f3057db2-31ab-4f6f-8706-2b756c82edc4",
+      "claim_amount_paise": null,
+      "question": null,
+      "clarification_required": false,
+      "guardian_codes": [],
+      "approve_blocked_status": null,
+      "promise_safety_flags": []
+    },
+    {
+      "case_id": "L05_confirmation_defect_a",
+      "input": "Didi confirm kar dena mera kal 5 baje wala 1 kg eggless chocolate cake, Happy Birthday Riya.",
+      "expected_intent": "enquiry",
+      "actual_intent": "enquiry",
+      "mode": "ai",
+      "provider_diag": {
+        "status": "ok",
+        "provider": "Gemini",
+        "detail": "Structured interpretation succeeded via Gemini."
+      },
+      "model_configured_primary": "gemini-3.5-flash-lite",
+      "model_configured_fallback": "openai/gpt-oss-20b",
+      "latency_ms": 1453,
+      "pickup": null,
+      "total_paise": null,
+      "target_id": "f3057db2-31ab-4f6f-8706-2b756c82edc4",
+      "claim_amount_paise": null,
+      "question": null,
+      "clarification_required": false,
+      "guardian_codes": [],
+      "approve_blocked_status": 422,
+      "promise_safety_flags": []
+    },
+    {
+      "case_id": "L06_payment_claim_defect_c",
+      "input": "Didi maine 500 rupees advance pay kar diye hain, baaki pickup ke time dunga.",
+      "expected_intent": "claim",
+      "actual_intent": "claim",
+      "mode": "ai",
+      "provider_diag": {
+        "status": "ok",
+        "provider": "Gemini",
+        "detail": "Structured interpretation succeeded via Gemini."
+      },
+      "model_configured_primary": "gemini-3.5-flash-lite",
+      "model_configured_fallback": "openai/gpt-oss-20b",
+      "latency_ms": 1250,
+      "pickup": null,
+      "total_paise": null,
+      "target_id": "f3057db2-31ab-4f6f-8706-2b756c82edc4",
+      "claim_amount_paise": 50000,
+      "question": null,
+      "clarification_required": false,
+      "guardian_codes": [],
+      "approve_blocked_status": 422,
+      "promise_safety_flags": []
+    },
+    {
+      "case_id": "L07_cancellation",
+      "input": "Please cancel my existing cake order.",
+      "expected_intent": "cancel",
+      "actual_intent": "cancel",
+      "mode": "ai",
+      "provider_diag": {
+        "status": "ok",
+        "provider": "Gemini",
+        "detail": "Structured interpretation succeeded via Gemini."
+      },
+      "model_configured_primary": "gemini-3.5-flash-lite",
+      "model_configured_fallback": "openai/gpt-oss-20b",
+      "latency_ms": 3187,
+      "pickup": null,
+      "total_paise": null,
+      "target_id": "f3057db2-31ab-4f6f-8706-2b756c82edc4",
+      "claim_amount_paise": null,
+      "question": "Which order do you want to cancel? Please confirm before we make any changes.",
+      "clarification_required": true,
+      "guardian_codes": [],
+      "approve_blocked_status": 422,
+      "promise_safety_flags": []
+    },
+    {
+      "case_id": "L08_missing_info",
+      "input": "Didi kal evening cupcakes chahiye",
+      "expected_intent": "order",
+      "actual_intent": "order",
+      "mode": "manual",
+      "provider_diag": {
+        "status": "ok",
+        "provider": "Gemini",
+        "detail": "Structured interpretation succeeded via Gemini."
+      },
+      "model_configured_primary": "gemini-3.5-flash-lite",
+      "model_configured_fallback": "openai/gpt-oss-20b",
+      "latency_ms": 3312,
+      "pickup": null,
+      "total_paise": null,
+      "target_id": null,
+      "claim_amount_paise": null,
+      "question": "How many would you like?",
+      "clarification_required": true,
+      "guardian_codes": [
+        "AMBIGUOUS_QUANTITY",
+        "AMBIGUOUS_DATETIME",
+        "UNCATEGORIZED_ITEM"
+      ],
+      "approve_blocked_status": 422,
+      "promise_safety_flags": [
+        "allergy",
+        "delivery",
+        "guarantee"
+      ]
+    },
+    {
+      "case_id": "L09_inventory_conflict",
+      "input": "Tomorrow 5 pm ke liye 10 chocolate cupcakes chahiye (only 4 liners available)",
+      "expected_intent": "order",
+      "actual_intent": "order",
+      "mode": "ai",
+      "provider_diag": {
+        "status": "ok",
+        "provider": "Gemini",
+        "detail": "Structured interpretation succeeded via Gemini."
+      },
+      "model_configured_primary": "gemini-3.5-flash-lite",
+      "model_configured_fallback": "openai/gpt-oss-20b",
+      "latency_ms": 3516,
+      "pickup": "2027-01-02T17:00",
+      "total_paise": 80000,
+      "target_id": null,
+      "claim_amount_paise": null,
+      "question": null,
+      "clarification_required": false,
+      "guardian_codes": [
+        "STOCK_SHORTAGE"
+      ],
+      "approve_blocked_status": 409,
+      "promise_safety_flags": []
+    }
+  ]
+}
