@@ -244,6 +244,7 @@ class InboxMessage(Base):
     source_digest: Mapped[str] = mapped_column(unique=True)
     customer_id: Mapped[str] = mapped_column(String(64))
     proposal: Mapped[dict] = mapped_column(JSON)
+    review_digest: Mapped[str | None] = mapped_column(String(64))
     order_id: Mapped[int | None] = mapped_column(ForeignKey("orders.id"))
     dismissed: Mapped[bool] = mapped_column(default=False)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=now)
@@ -367,6 +368,10 @@ class CapacitySlot(Base):
 
 def upgrade_columns(db):
     schema = inspect(db.connection())
+    if "review_digest" not in {c["name"] for c in schema.get_columns("inbox_messages")}:
+        db.execute(
+            text("ALTER TABLE inbox_messages ADD COLUMN review_digest VARCHAR(64)")
+        )
     if "batches" not in {c["name"] for c in schema.get_columns("order_lines")}:
         db.execute(text("ALTER TABLE order_lines ADD COLUMN batches JSON"))
     if "revision" not in {c["name"] for c in schema.get_columns("orders")}:

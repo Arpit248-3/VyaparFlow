@@ -231,3 +231,55 @@ def test_channel_examples_through_http(desk):
         assert replay == {"inbox_id": first["inbox_id"], "replayed": True}
     assert len(desk.get("/api/inbox").json()) == len(messages)
     assert not state(desk)["orders"]
+
+
+def test_voice_review_replay_preserves_approved_change(desk):
+    order = place(desk, basket(qty=2)).raise_for_status().json()["order"]
+    request = envelope(
+        order_id=order["id"], items=[{"op": "subtract", "dish_id": 1, "quantity": 1}]
+    )
+    metadata = {key: request[key] for key in ("phone", "source_id")}
+    metadata["review_digest"] = "a" * 64
+    assert desk.post("/api/inbox/review-status", json=metadata).json() is None
+    queued = (
+        desk.post("/api/inbox", json={**request, **metadata}).raise_for_status().json()
+    )
+    inbox = queued["inbox_id"]
+    # A concurrent extraction may produce a different summary for the same review.
+    request["proposal"]["summary_en"] = "One fewer cake"
+    assert desk.post("/api/inbox", json={**request, **metadata}).json() == {
+        "inbox_id": inbox,
+        "replayed": True,
+    }
+    assert state(desk)["orders"] == [order]
+    draft = (
+        desk.post(
+            f"/api/inbox/{inbox}/draft", json={"order_id": order["id"], "revision": 1}
+        )
+        .raise_for_status()
+        .json()
+    )
+    draft["request_key"] = str(uuid4())
+    path = f"/api/orders/{order['id']}"
+    draft["quote"] = (
+        desk.post(path + "/preview", json=draft).raise_for_status().json()["quote"]
+    )
+    saved = desk.put(path, json=draft).raise_for_status().json()["order"]
+    assert saved["items"][0]["quantity"] == 1 and saved["revision"] == 2
+    assert desk.post("/api/inbox/review-status", json=metadata).json() == {
+        "inbox_id": inbox,
+        "replayed": True,
+    }
+    assert (
+        desk.post(
+            "/api/inbox/review-status", json={**metadata, "review_digest": "b" * 64}
+        ).status_code
+        == 409
+    )
+    assert (
+        desk.post(
+            "/api/inbox/review-status", json={**metadata, "phone": "+12025550136"}
+        ).status_code
+        == 409
+    )
+    assert not desk.get("/api/inbox").json()

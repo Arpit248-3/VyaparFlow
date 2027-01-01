@@ -46,8 +46,10 @@ from .inbox import (
     DraftTarget,
     Incoming,
     Lookup,
+    ReviewedSource,
     matches,
     pending,
+    replay_review,
     reviewed_draft,
     submit,
 )
@@ -242,6 +244,11 @@ def create_app(url=None, key=None):
     def submit_message(data: Incoming):
         with session(write=True) as db:
             return submit(db, app.state.key, data)
+
+    @app.post("/api/inbox/review-status")
+    def review_status(data: ReviewedSource):
+        with session() as db:
+            return replay_review(db, app.state.key, data)
 
     @app.get("/api/inbox")
     def list_messages():

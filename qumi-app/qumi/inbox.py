@@ -209,7 +209,29 @@ def reviewed_draft(db, inbox_id, target):
     return draft
 
 
+class ReviewedSource(Input):
+    phone: str = Field(min_length=7, max_length=32)
+    source_id: str = Field(min_length=1, max_length=180)
+    review_digest: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
+def replay_review(db, key, data):
+    source = digest(key, "source", data.source_id)
+    cid = customer_id(key, data.phone)
+    row = db.scalar(select(InboxMessage).where(InboxMessage.source_digest == source))
+    if not row:
+        return None
+    if row.customer_id != cid or row.review_digest != digest(
+        key, "review", data.review_digest
+    ):
+        raise HTTPException(
+            409, "Message already submitted with different reviewed details."
+        )
+    return {"inbox_id": row.id, "replayed": True}
+
+
 class Incoming(Input):
+    review_digest: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
     phone: str = Field(min_length=7, max_length=32)
     source_id: str = Field(min_length=1, max_length=180)
     proposal: Proposal
@@ -224,6 +246,8 @@ class Lookup(Input):
 def submit(db, key, data):
     source = digest(key, "source", data.source_id)
     cid = customer_id(key, data.phone)
+    if data.review_digest and (previous := replay_review(db, key, data)):
+        return previous
     proposal = data.proposal.model_dump(mode="json")
     existing = db.scalar(
         select(InboxMessage).where(InboxMessage.source_digest == source)
@@ -233,13 +257,20 @@ def submit(db, key, data):
             saved = Proposal.model_validate(existing.proposal).model_dump(mode="json")
         except ValidationError:
             saved = existing.proposal
-        if existing.customer_id != cid or saved != proposal:
+        if existing.review_digest or existing.customer_id != cid or saved != proposal:
             raise HTTPException(409, "Message ID already used with different details.")
         return {"inbox_id": existing.id, "replayed": True}
     for model in (Order, OrderChange):
         if db.scalar(select(model.id).where(model.source_digest == source)):
             raise HTTPException(409, "Message already processed.")
-    row = InboxMessage(source_digest=source, customer_id=cid, proposal=proposal)
+    row = InboxMessage(
+        source_digest=source,
+        customer_id=cid,
+        proposal=proposal,
+        review_digest=digest(key, "review", data.review_digest)
+        if data.review_digest
+        else None,
+    )
     db.add(row)
     db.flush()
     return {"inbox_id": row.id, "replayed": False}
