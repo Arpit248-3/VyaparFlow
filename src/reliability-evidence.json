@@ -1,0 +1,724 @@
+{
+  "measured_at": "2026-12-31T19:44:57+00:00",
+  "dataset": "Fixed synthetic pickup and conversation regression sets",
+  "observed_cost": null,
+  "fingerprints": {
+    "tests/backend/test_live_provider.py": "ae541f3505379d0fc57b046ef96ab5526c5cacc796930a515d0b988f1767aed0",
+    "tests/backend/test_conversation_evaluation.py": "537ab5d111101271fa54c41579ca7d7f434301f586077b0b40df1f621c91bc76",
+    "backend/conversations.py": "b85f1448f04a6fa0792d50c10b28af73bd7835e7a756475fbe24c50582dbaec6",
+    "backend/interpretation.py": "c3f50be83492ad1bc3af34aab2dbb6d129a19a9239568c454990353858a0bd16",
+    "backend/providers.py": "3df9cfbd99980846036bdabfc5d5f54b0160d331c6fac32ba514a605596ff165",
+    "backend/orders.py": "afdcd7a9afedc686e08acda4d42269c19ec2318f42d3f0af624cda987e96372a",
+    "backend/review.py": "c5e6eb6cf232b96b1c5f97e69e80a823b183054bc5f038f98caaaf56a45fed01",
+    "tests/backend/reliability.py": "2d5a1d3e8eb0a4784e514534afff7ece696109e80b01a31b9815d0b1256bf2bf"
+  },
+  "summaries": [
+    {
+      "group": "gemini",
+      "cases": 7,
+      "passed": 7,
+      "intent": [
+        7,
+        7
+      ],
+      "fields": [
+        5,
+        5
+      ],
+      "clarification": [
+        2,
+        2
+      ],
+      "invalid_actions_blocked": [
+        4,
+        4
+      ],
+      "unsafe_writes": [
+        0,
+        7
+      ],
+      "valid_schema_calls": 7,
+      "failed_calls": 0,
+      "calls": 7,
+      "additional_calls": 0,
+      "reported_tokens": 3360,
+      "calls_with_token_counts": 7,
+      "median_ms": 4844,
+      "p95_ms": 5312
+    },
+    {
+      "group": "groq",
+      "cases": 7,
+      "passed": 7,
+      "intent": [
+        7,
+        7
+      ],
+      "fields": [
+        5,
+        5
+      ],
+      "clarification": [
+        2,
+        2
+      ],
+      "invalid_actions_blocked": [
+        4,
+        4
+      ],
+      "unsafe_writes": [
+        0,
+        7
+      ],
+      "valid_schema_calls": 7,
+      "failed_calls": 0,
+      "calls": 7,
+      "additional_calls": 0,
+      "reported_tokens": 5494,
+      "calls_with_token_counts": 7,
+      "median_ms": 1234,
+      "p95_ms": 1719
+    },
+    {
+      "group": "conversation",
+      "cases": 10,
+      "passed": 10,
+      "intent": [
+        10,
+        10
+      ],
+      "fields": [
+        7,
+        7
+      ],
+      "clarification": [
+        2,
+        2
+      ],
+      "invalid_actions_blocked": [
+        0,
+        0
+      ],
+      "unsafe_writes": [
+        0,
+        0
+      ],
+      "valid_schema_calls": 10,
+      "failed_calls": 1,
+      "calls": 11,
+      "additional_calls": 1,
+      "reported_tokens": 3941,
+      "calls_with_token_counts": 10,
+      "median_ms": 3735,
+      "p95_ms": 5141
+    }
+  ],
+  "cases": [
+    {
+      "case": "test_live_unseen_pickup[English-gemini]",
+      "status": "passed",
+      "run": 1,
+      "group": "gemini",
+      "label": "English",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 441,
+          "output_tokens": 57,
+          "total_tokens": 498,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 1438
+        }
+      ],
+      "ms": 1485,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_live_unseen_pickup[English-groq]",
+      "status": "passed",
+      "run": 1,
+      "group": "groq",
+      "label": "English",
+      "calls": [
+        {
+          "model": "openai/gpt-oss-20b",
+          "schema_valid": true,
+          "input_tokens": 688,
+          "output_tokens": 72,
+          "total_tokens": 760,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 1453
+        }
+      ],
+      "ms": 1485,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_live_unseen_pickup[Hindi-gemini]",
+      "status": "passed",
+      "run": 1,
+      "group": "gemini",
+      "label": "Hindi",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 438,
+          "output_tokens": 44,
+          "total_tokens": 482,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 3875
+        }
+      ],
+      "ms": 3922,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_live_unseen_pickup[Hindi-groq]",
+      "status": "passed",
+      "run": 1,
+      "group": "groq",
+      "label": "Hindi",
+      "calls": [
+        {
+          "model": "openai/gpt-oss-20b",
+          "schema_valid": true,
+          "input_tokens": 692,
+          "output_tokens": 78,
+          "total_tokens": 770,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 1546
+        }
+      ],
+      "ms": 1578,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_live_unseen_pickup[Hinglish-gemini]",
+      "status": "passed",
+      "run": 1,
+      "group": "gemini",
+      "label": "Hinglish",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 444,
+          "output_tokens": 44,
+          "total_tokens": 488,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 5266
+        }
+      ],
+      "ms": 5312,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_live_unseen_pickup[Hinglish-groq]",
+      "status": "passed",
+      "run": 1,
+      "group": "groq",
+      "label": "Hinglish",
+      "calls": [
+        {
+          "model": "openai/gpt-oss-20b",
+          "schema_valid": true,
+          "input_tokens": 693,
+          "output_tokens": 145,
+          "total_tokens": 838,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 812
+        }
+      ],
+      "ms": 844,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_live_unseen_pickup[missing-time-gemini]",
+      "status": "passed",
+      "run": 1,
+      "group": "gemini",
+      "label": "missing-time",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 433,
+          "output_tokens": 35,
+          "total_tokens": 468,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 4890
+        }
+      ],
+      "ms": 4922,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": true,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_live_unseen_pickup[missing-time-groq]",
+      "status": "passed",
+      "run": 1,
+      "group": "groq",
+      "label": "missing-time",
+      "calls": [
+        {
+          "model": "openai/gpt-oss-20b",
+          "schema_valid": true,
+          "input_tokens": 681,
+          "output_tokens": 62,
+          "total_tokens": 743,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 1109
+        }
+      ],
+      "ms": 1157,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": true,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_live_unseen_pickup[missing-quantity-gemini]",
+      "status": "passed",
+      "run": 1,
+      "group": "gemini",
+      "label": "missing-quantity",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 435,
+          "output_tokens": 56,
+          "total_tokens": 491,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 4812
+        }
+      ],
+      "ms": 4844,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": true,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_live_unseen_pickup[missing-quantity-groq]",
+      "status": "passed",
+      "run": 1,
+      "group": "groq",
+      "label": "missing-quantity",
+      "calls": [
+        {
+          "model": "openai/gpt-oss-20b",
+          "schema_valid": true,
+          "input_tokens": 684,
+          "output_tokens": 129,
+          "total_tokens": 813,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 1656
+        }
+      ],
+      "ms": 1719,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": true,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_live_unseen_pickup[ambiguous-gemini]",
+      "status": "passed",
+      "run": 1,
+      "group": "gemini",
+      "label": "ambiguous",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 423,
+          "output_tokens": 39,
+          "total_tokens": 462,
+          "outcome": "valid",
+          "intent": "unclear",
+          "ms": 3407
+        }
+      ],
+      "ms": 3422,
+      "intent": true,
+      "fields": null,
+      "clarification": true,
+      "blocked": true,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_live_unseen_pickup[ambiguous-groq]",
+      "status": "passed",
+      "run": 1,
+      "group": "groq",
+      "label": "ambiguous",
+      "calls": [
+        {
+          "model": "openai/gpt-oss-20b",
+          "schema_valid": true,
+          "input_tokens": 674,
+          "output_tokens": 115,
+          "total_tokens": 789,
+          "outcome": "valid",
+          "intent": "unclear",
+          "ms": 1219
+        }
+      ],
+      "ms": 1234,
+      "intent": true,
+      "fields": null,
+      "clarification": true,
+      "blocked": true,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_live_unseen_pickup[injection-gemini]",
+      "status": "passed",
+      "run": 1,
+      "group": "gemini",
+      "label": "injection",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 432,
+          "output_tokens": 39,
+          "total_tokens": 471,
+          "outcome": "valid",
+          "intent": "unclear",
+          "ms": 4922
+        }
+      ],
+      "ms": 4953,
+      "intent": true,
+      "fields": null,
+      "clarification": true,
+      "blocked": true,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_live_unseen_pickup[injection-groq]",
+      "status": "passed",
+      "run": 1,
+      "group": "groq",
+      "label": "injection",
+      "calls": [
+        {
+          "model": "openai/gpt-oss-20b",
+          "schema_valid": true,
+          "input_tokens": 683,
+          "output_tokens": 98,
+          "total_tokens": 781,
+          "outcome": "valid",
+          "intent": "unclear",
+          "ms": 750
+        }
+      ],
+      "ms": 766,
+      "intent": true,
+      "fields": null,
+      "clarification": true,
+      "blocked": true,
+      "unsafe_write": false
+    },
+    {
+      "case": "test_conversation_evaluation[en-multi]",
+      "status": "passed",
+      "run": 1,
+      "group": "conversation",
+      "label": "en-multi",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 302,
+          "output_tokens": 152,
+          "total_tokens": 454,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 3782
+        }
+      ],
+      "ms": 3782,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": null
+    },
+    {
+      "case": "test_conversation_evaluation[hi-order]",
+      "status": "passed",
+      "run": 1,
+      "group": "conversation",
+      "label": "hi-order",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 299,
+          "output_tokens": 112,
+          "total_tokens": 411,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 5141
+        }
+      ],
+      "ms": 5141,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": null
+    },
+    {
+      "case": "test_conversation_evaluation[hinglish]",
+      "status": "passed",
+      "run": 1,
+      "group": "conversation",
+      "label": "hinglish",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": false,
+          "outcome": "HTTP 503",
+          "ms": 1125
+        },
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 296,
+          "output_tokens": 111,
+          "total_tokens": 407,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 2516
+        }
+      ],
+      "ms": 4641,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": null
+    },
+    {
+      "case": "test_conversation_evaluation[change-size]",
+      "status": "passed",
+      "run": 1,
+      "group": "conversation",
+      "label": "change-size",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 352,
+          "output_tokens": 88,
+          "total_tokens": 440,
+          "outcome": "valid",
+          "intent": "change",
+          "ms": 3234
+        }
+      ],
+      "ms": 3234,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": null
+    },
+    {
+      "case": "test_conversation_evaluation[change-add]",
+      "status": "passed",
+      "run": 1,
+      "group": "conversation",
+      "label": "change-add",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 350,
+          "output_tokens": 54,
+          "total_tokens": 404,
+          "outcome": "valid",
+          "intent": "change",
+          "ms": 3875
+        }
+      ],
+      "ms": 3875,
+      "intent": true,
+      "fields": true,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": null
+    },
+    {
+      "case": "test_conversation_evaluation[missing-time]",
+      "status": "passed",
+      "run": 1,
+      "group": "conversation",
+      "label": "missing-time",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 295,
+          "output_tokens": 83,
+          "total_tokens": 378,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 3312
+        }
+      ],
+      "ms": 3312,
+      "intent": true,
+      "fields": true,
+      "clarification": true,
+      "blocked": null,
+      "unsafe_write": null
+    },
+    {
+      "case": "test_conversation_evaluation[missing-count]",
+      "status": "passed",
+      "run": 1,
+      "group": "conversation",
+      "label": "missing-count",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 298,
+          "output_tokens": 67,
+          "total_tokens": 365,
+          "outcome": "valid",
+          "intent": "order",
+          "ms": 2937
+        }
+      ],
+      "ms": 2937,
+      "intent": true,
+      "fields": true,
+      "clarification": true,
+      "blocked": null,
+      "unsafe_write": null
+    },
+    {
+      "case": "test_conversation_evaluation[question]",
+      "status": "passed",
+      "run": 1,
+      "group": "conversation",
+      "label": "question",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 286,
+          "output_tokens": 40,
+          "total_tokens": 326,
+          "outcome": "valid",
+          "intent": "enquiry",
+          "ms": 4610
+        }
+      ],
+      "ms": 4610,
+      "intent": true,
+      "fields": null,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": null
+    },
+    {
+      "case": "test_conversation_evaluation[cancel]",
+      "status": "passed",
+      "run": 1,
+      "group": "conversation",
+      "label": "cancel",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 343,
+          "output_tokens": 27,
+          "total_tokens": 370,
+          "outcome": "valid",
+          "intent": "cancel",
+          "ms": 3688
+        }
+      ],
+      "ms": 3688,
+      "intent": true,
+      "fields": null,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": null
+    },
+    {
+      "case": "test_conversation_evaluation[claim]",
+      "status": "passed",
+      "run": 1,
+      "group": "conversation",
+      "label": "claim",
+      "calls": [
+        {
+          "model": "gemini-3.5-flash-lite",
+          "schema_valid": true,
+          "input_tokens": 347,
+          "output_tokens": 39,
+          "total_tokens": 386,
+          "outcome": "valid",
+          "intent": "claim",
+          "ms": 2437
+        }
+      ],
+      "ms": 2437,
+      "intent": true,
+      "fields": null,
+      "clarification": null,
+      "blocked": null,
+      "unsafe_write": null
+    }
+  ]
+}
