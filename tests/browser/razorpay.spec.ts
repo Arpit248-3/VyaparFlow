@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 
-test('razorpay test simulator verifies HMAC payments, failed/pending UPI and refunds cleanly', async ({ page }) => {
+test('local test simulator verifies HMAC payments, failed/pending UPI and refunds cleanly', async ({ page }) => {
   await page.goto('/')
   await page.getByRole('button', { name: 'Start a fresh workspace' }).click()
   await page.getByLabel('Customer name').fill('Sanya')
@@ -14,8 +14,8 @@ test('razorpay test simulator verifies HMAC payments, failed/pending UPI and ref
 
   await page.getByRole('navigation', { name: 'Bakery workspace' }).getByRole('link', { name: 'Payments', exact: true }).click()
   await expect(page.getByText('LOCAL SIMULATED MOCK — NO REAL MONEY')).toBeVisible()
-  await page.getByText('Razorpay Test Mode Setup & Test Credentials').click()
-  await expect(page.getByText('RAZORPAY_WEBHOOK_SECRET')).toBeVisible()
+  await page.getByText('How mock verification works').click()
+  await expect(page.getByText('Simulated checkout uses HMAC verification.')).toBeVisible()
 
   const card = page.locator('.module .order-card').filter({ hasText: 'Sanya' }).first()
   await card.getByText(/Mock payments/).click()
@@ -23,11 +23,11 @@ test('razorpay test simulator verifies HMAC payments, failed/pending UPI and ref
   await expect(card).toContainText('LOCAL SIMULATED LINK')
 
   // Test failed UPI flow does not mark paid.
-  await card.getByRole('button', { name: 'Collect via Razorpay (Test)' }).click()
+  await card.getByRole('button', { name: 'Simulate payment' }).click()
   const modal = page.getByRole('dialog')
   await expect(modal).toBeVisible()
   await modal.getByText('50% Advance').click()
-  await modal.getByRole('button', { name: 'Create Razorpay Order' }).click()
+  await modal.getByRole('button', { name: 'Create mock payment' }).click()
   await modal.getByRole('button', { name: /Simulate Failure/ }).click()
   await expect(modal.getByRole('alert')).toContainText('order balance unchanged')
   await modal.getByRole('button', { name: 'Go back' }).click()
@@ -35,20 +35,20 @@ test('razorpay test simulator verifies HMAC payments, failed/pending UPI and ref
   await expect(card).toContainText('failed')
 
   // Test pending authorization does not mark paid.
-  await card.getByRole('button', { name: 'Collect via Razorpay (Test)' }).click()
+  await card.getByRole('button', { name: 'Simulate payment' }).click()
   const modal2 = page.getByRole('dialog')
-  await modal2.getByRole('button', { name: 'Create Razorpay Order' }).click()
-  await modal2.getByRole('button', { name: /pending@razorpay/ }).click()
+  await modal2.getByRole('button', { name: 'Create mock payment' }).click()
+  await modal2.getByRole('button', { name: /Simulate pending/ }).click()
   await expect(modal2.getByRole('status')).toContainText('pending capture')
   await modal2.getByRole('button', { name: 'Go back' }).click()
   await expect(card).toContainText('₹800 due')
   await expect(card).toContainText('authorized')
 
   // Test success UPI flow marks captured & paid via real /verify HMAC-SHA256.
-  await card.getByRole('button', { name: 'Collect via Razorpay (Test)' }).click()
+  await card.getByRole('button', { name: 'Simulate payment' }).click()
   const modal3 = page.getByRole('dialog')
-  await modal3.getByRole('button', { name: 'Create Razorpay Order' }).click()
-  await modal3.getByRole('button', { name: /Pay Success/ }).click()
+  await modal3.getByRole('button', { name: 'Create mock payment' }).click()
+  await modal3.getByRole('button', { name: /Confirm simulated receipt/ }).click()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(card).toContainText('No balance due')
   await expect(card).toContainText('captured')
@@ -60,7 +60,7 @@ test('razorpay test simulator verifies HMAC payments, failed/pending UPI and ref
   await cardAfter.getByText(/Mock payments/).click()
   await expect(cardAfter).toContainText('Verified receipts ₹800')
 
-  // Issue partial refund via Razorpay Test Mode refund endpoint.
+  // Issue partial refund via HMAC Test Mode refund endpoint.
   await cardAfter.getByRole('button', { name: 'Issue Test Refund' }).click()
   await cardAfter.getByLabel('Refund amount in rupees').fill('200')
   await cardAfter.getByRole('button', { name: 'Confirm Test Refund' }).click()

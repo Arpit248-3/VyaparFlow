@@ -11,6 +11,7 @@ from starlette.types import ASGIApp, Receive, Scope, Send
 from backend.catalogue_crm import catalogue_crm_router
 from backend.config import settings
 from backend.database import engine
+from backend.mock_payments import mock_router, mock_webhook_router
 from backend.models import (
     Action,
     Customer,
@@ -32,7 +33,6 @@ from backend.models import (
     WorkspaceChannel,
 )
 from backend.orders import router, voice_stream_router
-from backend.razorpay_service import razorpay_router, razorpay_webhook_router
 from backend.voice import speech_status_payload
 from backend.whatsapp import whatsapp_router, whatsapp_webhook_router
 
@@ -46,12 +46,13 @@ app = FastAPI(
 
 
 app.include_router(router)
+app.include_router(mock_router)
+if settings.app_env != "production":
+    app.include_router(mock_webhook_router)
 app.include_router(voice_stream_router)
 app.include_router(catalogue_crm_router)
 app.include_router(whatsapp_router)
 app.include_router(whatsapp_webhook_router)
-app.include_router(razorpay_router)
-app.include_router(razorpay_webhook_router)
 
 MAX_API_BODY = 1536 * 1024
 MAX_WHATSAPP_UPLOAD_BODY = 26 * 1024 * 1024
@@ -168,7 +169,7 @@ def ready():
                 WhatsAppInboundEvent,
             ):
                 connection.execute(select(model).limit(0))
-            if revision == "0011":
+            if revision == "0012":
                 return {"status": "ready"}
     except SQLAlchemyError as exc:
         logger.warning("readiness failure=%s", type(exc).__name__)

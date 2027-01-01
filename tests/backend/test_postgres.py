@@ -11,7 +11,12 @@ from backend import database, main, orders
 
 
 @pytest.fixture
-def shop():
+def shop(monkeypatch):
+    from backend.config import settings
+
+    # Concurrency must be independent of provider availability and interpretation.
+    monkeypatch.setattr(settings, "gemini_api_key", None)
+    monkeypatch.setattr(settings, "groq_api_key", None)
     if database.engine.dialect.name != "postgresql":
         pytest.skip("Run scripts/postgres_audit.py for isolated PostgreSQL tests")
     with TestClient(main.app, headers={"x-vyaparflow": "1"}) as client:
@@ -184,22 +189,22 @@ def test_cancel_racing_preparation_commits_one_transition(shop):
 def test_concurrent_razorpay_verify_and_webhook_no_double_credit(shop):
     import json
 
-    from backend import razorpay_service
+    from backend import mock_payments
 
     path, body = draft(shop, 2)
     order = shop.post(path, json=body).raise_for_status().json()
     created = (
         shop.post(
-            "/api/payments/razorpay/orders",
+            "/api/payments/mock/orders",
             json={"order_id": order["id"], "payment_scope": "full"},
         )
         .raise_for_status()
         .json()
     )
     rzp_order_id = created["razorpay_order_id"]
-    rzp_payment_id = "pay_pg_race_1"
-    checkout_sig = razorpay_service.sign_hmac_sha256(
-        razorpay_service.LOCAL_SIMULATOR_KEY_SECRET,
+    rzp_payment_id = "pay_" + uuid4().hex
+    checkout_sig = mock_payments.sign_hmac_sha256(
+        mock_payments.LOCAL_SIMULATOR_KEY_SECRET,
         f"{rzp_order_id}|{rzp_payment_id}".encode(),
     )
     wh_raw = json.dumps(
@@ -217,8 +222,8 @@ def test_concurrent_razorpay_verify_and_webhook_no_double_credit(shop):
             },
         }
     ).encode("utf-8")
-    wh_sig = razorpay_service.sign_hmac_sha256(
-        razorpay_service.LOCAL_SIMULATOR_WEBHOOK_SECRET, wh_raw
+    wh_sig = mock_payments.sign_hmac_sha256(
+        mock_payments.LOCAL_SIMULATOR_WEBHOOK_SECRET, wh_raw
     )
 
     gate = Barrier(2)
@@ -229,7 +234,7 @@ def test_concurrent_razorpay_verify_and_webhook_no_double_credit(shop):
         ) as c:
             gate.wait(timeout=10)
             return c.post(
-                "/api/payments/razorpay/verify",
+                "/api/payments/mock/verify",
                 json={
                     "razorpay_order_id": rzp_order_id,
                     "razorpay_payment_id": rzp_payment_id,
@@ -241,11 +246,11 @@ def test_concurrent_razorpay_verify_and_webhook_no_double_credit(shop):
         with TestClient(main.app) as c:
             gate.wait(timeout=10)
             return c.post(
-                "/api/payments/razorpay/webhook",
+                "/api/payments/mock/webhook",
                 content=wh_raw,
                 headers={
-                    "x-razorpay-signature": wh_sig,
-                    "x-razorpay-event-id": "evt_pg_race_1",
+                    "x-mock-signature": wh_sig,
+                    "x-mock-event-id": "evt_" + uuid4().hex,
                     "content-type": "application/json",
                 },
             )

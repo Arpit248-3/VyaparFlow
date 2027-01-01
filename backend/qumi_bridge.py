@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.config import settings
 from backend.interpretation import with_provider
-from backend.providers import InvalidOutput
+from backend.providers import InvalidOutput, Transient
 from backend.quantities import AMBIGUOUS_COUNT
 
 
@@ -23,7 +23,7 @@ def enabled():
     return settings.app_env != "production" and settings.qumi_voice_bridge
 
 
-def extract(transcript, catalogue, received_date):
+def extract(transcript, catalogue, received_date, *, context=None):
     # The optional local desk files are not needed by standalone VyaparFlow.
     from backend.qumi_contract import HANDOFF, generation_schema, validate_proposal
 
@@ -49,6 +49,7 @@ def extract(transcript, catalogue, received_date):
     prompt = handoff.split("```text\n", 1)[1].split("```", 1)[0]
     schema = generation_schema()
     context = {
+        **(context or {}),
         "message_date": received_date.isoformat(),
         "timezone": "Asia/Kolkata",
         "dishes": catalogue["dishes"],
@@ -74,7 +75,7 @@ def extract(transcript, catalogue, received_date):
             lambda provider, _: provider.generate(prompt, transcript, schema)
         )
         value = json.loads(raw) if raw else None
-    except (InvalidOutput, ValueError, KeyError, IndexError, TypeError):
+    except (InvalidOutput, Transient, ValueError, KeyError, IndexError, TypeError):
         value = None
     if not isinstance(value, dict):
         raise HTTPException(503, "Could not extract a Qumi proposal. Try again.")

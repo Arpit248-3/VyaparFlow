@@ -339,7 +339,7 @@ function Workspace({ language, setLanguage }: { language: Locale; setLanguage: (
                     event.preventDefault()
                     const data = new FormData(event.currentTarget)
                     run(async () => {
-                      const savedDraft = await request<Draft>('/messages', {
+                      const savedDraft = await request<Draft>(bakery.qumi_enabled && !data.get('review_as') ? '/qumi/messages' : '/messages', {
                         ...Object.fromEntries(data), thread_id: selected?.id, import_key: importKey,
                         review_as: data.get('review_as') || undefined,
                         language: data.get('language') || undefined,
@@ -427,6 +427,7 @@ function Workspace({ language, setLanguage }: { language: Locale; setLanguage: (
                 <div className="orders-list-scroll">
                   {matchingOrders?.map(order => <article className="order-card" key={order.id}>
                     <h3 id={'order-' + order.id} tabIndex={-1}>{order.customer}<strong>{money(order.total_paise)}</strong></h3>
+                    {order.order_number && <small>#{order.order_number}</small>}
                     {order.items.length ? order.items.map(item => <p key={item.sku}>{item.quantity} × {item.product}</p>)
                       : <p>{order.quantity} × {order.product}</p>}
                     <p className="pickup-time"><CalendarDays size={16} aria-hidden="true" />{order.pickup.replace('T', ' · ')} IST</p>

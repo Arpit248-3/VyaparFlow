@@ -21,7 +21,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend import finance, qumi_bridge, voice, wispr
+from backend import finance, qumi_bridge, qumi_drafts, voice, wispr
 from backend.assistant import answer, promise_issues
 from backend.config import settings
 from backend.conversations import Conversation, interpret_turn
@@ -104,7 +104,7 @@ def owner(request: Request, db: Db, vf_session: str | None = Cookie(None)):
         record = db.get(OwnerSession, sha256(vf_session.encode()).hexdigest())
         if record and record.expires_at > time():
             if settings.app_env == "production" and request.scope["route"].path in (
-                "/api/messages", "/api/voice/transcribe",
+                "/api/messages", "/api/qumi/messages", "/api/voice/transcribe",
             ):
                 charge(request, record.workspace_id)
             return record.workspace_id
@@ -227,6 +227,8 @@ def preview(db: Session, proposal: Proposal, turn: Turn):
         "version": proposal.version,
         "customer": proposal.customer,
         "source": proposal.source,
+        "qumi_proposal": turn.qumi_proposal,
+        "summary_en": turn.qumi_proposal["summary_en"] if turn.qumi_proposal else None,
         "sku": proposal.sku,
         "quantity": proposal.quantity,
         "pickup": proposal.pickup,
@@ -261,6 +263,7 @@ def preview(db: Session, proposal: Proposal, turn: Turn):
 def receipt(db: Session, order: Order, thread_id: str, balance=None):
     return {
         "id": order.id,
+        "order_number": order.order_number,
         "customer": order.customer,
         "product": order.product,
         "pickup": order.pickup,
@@ -314,6 +317,7 @@ def bakery(db: Db, shop: Shop):
         "stock": stock_snapshot,
         "pickup_limit": finance.PICKUP_LIMIT,
         "pickup_load": pickup_load,
+        "qumi_enabled": bool(settings.gemini_api_key),
         "speech_provider": voice.provider_label(),
         "speech_status": r5_status(),
         "minimum_notice": settings.minimum_pickup_notice_minutes,
@@ -422,7 +426,9 @@ def prior_import(db: Session, shop: str, payload: Message):
     if row:
         proposal, turn = row
         if (
-            proposal.source != payload.source
+            (isinstance(payload, QumiRequest) and payload.proposal is not None and
+             turn.qumi_proposal != qumi_drafts.validate_proposal(payload.proposal, qumi_catalog(db, shop)))
+            or proposal.source != payload.source
             or turn.language != payload.language
             or proposal.customer != payload.customer
             or (payload.thread_id and payload.thread_id != turn.thread_id)
@@ -437,7 +443,29 @@ def prior_import(db: Session, shop: str, payload: Message):
     return None
 
 
+@router.get("/catalog")
+def qumi_catalog(db: Db, shop: Shop):
+    products = db.scalars(select(Product).where(Product.workspace_id == shop))
+    return qumi_drafts.catalog({p.sku: p for p in products}, finance.now())
+
+
+class QumiRequest(Message):
+    import_key: str = Field(min_length=1, max_length=80)
+    proposal: dict | None = None
+
+
+@router.post("/qumi/messages", status_code=201)
+def qumi_message(payload: QumiRequest, db: Db, shop: Shop):
+    if payload.review_as:
+        raise HTTPException(422, "Use message review for payment claims and manual cancellations.")
+    return message(payload, db, shop)
+
+
 @router.post("/messages", status_code=201)
+def intake(payload: Message, db: Db, shop: Shop):
+    return message(payload, db, shop)
+
+
 def message(
     payload: Message,
     db: Db,
@@ -448,6 +476,7 @@ def message(
 ):
     if payload.review_as and not payload.thread_id:
         raise HTTPException(422, "Choose a conversation for this request.")
+    qumi = isinstance(payload, QumiRequest)
     previous = prior_import(db, shop, payload)
     if previous:
         return previous
@@ -484,6 +513,35 @@ def message(
     )
     db.add(proposal)
     db.flush()
+    if qumi:
+        products = {p.sku: p for p in db.scalars(select(Product).where(Product.workspace_id == shop))}
+        active = active_orders(db, turn)
+        earlier = db.scalars(
+            select(Proposal.source).join(Turn, Turn.proposal_id == Proposal.id)
+            .where(Turn.workspace_id == shop, Turn.thread_id == thread_id)
+        )
+        normalized = " ".join(comparison_text(payload.source).casefold().split())
+        turn.duplicate = any(SequenceMatcher(
+            None, " ".join(comparison_text(text).casefold().split()), normalized
+        ).ratio() >= 0.94 for text in earlier)
+        try:
+            values = qumi_drafts.prepare(
+                db, proposal, turn, products, active, reference, payload.language, payload.proposal,
+            )
+        except HTTPException as exc:
+            if payload.proposal is not None or exc.status_code not in (422, 503):
+                raise
+            turn.question = "Extraction unavailable. Check the original message and enter the details."
+            turn.intent = "unclear" if active else "order"
+            set_draft_meta(proposal, turn, ai_diagnostic=get_last_diagnostic())
+            values = {}
+        except ValueError as exc:
+            turn.question = str(exc)[:250]
+            turn.intent = "unclear"
+            turn.qumi_proposal = qumi_drafts.clarification(turn.question, qumi_drafts.catalog(products, reference))
+            values = {}
+        for field, value in values.items():
+            setattr(proposal, field, value)
     db.add(turn)
     if payload.review_as:
         trusted_orders, trusted_corroborated = find_context_orders(
@@ -510,7 +568,7 @@ def message(
         if previous:
             return previous
         raise
-    if payload.review_as:
+    if payload.review_as or qumi:
         return preview(db, proposal, turn)
     products = {
         p.sku: p
@@ -786,7 +844,7 @@ def decide(proposal_id: str, payload: Decision, db: Db, shop: Shop):
     for item in items:
         product = db.get(Product, (shop, item["sku"]), with_for_update=True)
         if not product or (
-            item not in existing and product.price_paise != item["unit_paise"]
+            item not in existing and (not product.active or product.price_paise != item["unit_paise"])
         ):
             raise HTTPException(
                 409, "Price changed. Save the details and review the new price."
@@ -925,6 +983,8 @@ def stage(order_id: str, payload: Stage, db: Db, shop: Shop):
             payload.action != "cancel"
             or turn.intent != "cancel"
             or turn.thread_id != thread_id
+            or (turn.target_id is not None and turn.target_id != order.id)
+            or (turn.base_revision is not None and turn.base_revision != order.revision)
         ):
             raise HTTPException(422, "Choose a cancellation request in this conversation.")
         change(db, source, source.version, status="approved")

@@ -22,7 +22,7 @@ from pydantic import SecretStr
 from backend import (
     finance,
     interpretation,
-    razorpay_service,
+    mock_payments,
 )
 from backend.assistant import promise_issues
 from backend.config import settings
@@ -364,17 +364,17 @@ def test_group_g_payment_claims_checkout_and_refunds(shop, monkeypatch):
     assert verified_ord["account"]["outstanding_paise"] == 70000
 
     # G06: Local simulated Razorpay order for remaining ₹700 balance + overpayment blocked + verify HMAC
-    over_rzp = shop.post("/api/payments/razorpay/orders", json={"order_id": ord0["id"], "payment_scope": "advance", "custom_amount_inr": 800})
+    over_rzp = shop.post("/api/payments/mock/orders", json={"order_id": ord0["id"], "payment_scope": "advance", "custom_amount_inr": 800})
     assert over_rzp.status_code == 409
-    rzp_order = shop.post("/api/payments/razorpay/orders", json={"order_id": ord0["id"], "payment_scope": "balance"}).raise_for_status().json()
+    rzp_order = shop.post("/api/payments/mock/orders", json={"order_id": ord0["id"], "payment_scope": "balance"}).raise_for_status().json()
     assert rzp_order["amount_paise"] == 70000 and rzp_order["mode"] == "LOCAL_SIMULATED_MOCK"
     pay_id = "pay_sim_g06"
-    sig = razorpay_service.sign_hmac_sha256(
-        razorpay_service.LOCAL_SIMULATOR_KEY_SECRET,
+    sig = mock_payments.sign_hmac_sha256(
+        mock_payments.LOCAL_SIMULATOR_KEY_SECRET,
         f"{rzp_order['razorpay_order_id']}|{pay_id}".encode(),
     )
     verified_rzp = shop.post(
-        "/api/payments/razorpay/verify",
+        "/api/payments/mock/verify",
         json={
             "razorpay_order_id": rzp_order["razorpay_order_id"],
             "razorpay_payment_id": pay_id,

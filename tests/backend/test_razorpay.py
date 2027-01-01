@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from sqlalchemy.orm import Session
 
-from backend import database, main, razorpay_service
+from backend import database, main, mock_payments
 from backend.config import Settings, settings
 from backend.models import Payment, PaymentWebhookEvent
 from tests.backend.test_finance import advance, book
@@ -26,33 +26,35 @@ def test_razorpay_live_key_rejected_hard(monkeypatch):
         Settings(razorpay_key_id=live_prefix + "localblocked999")
     monkeypatch.setattr(settings, "razorpay_key_id", live_prefix + "monkeypatched")
     with pytest.raises(HTTPException):
-        razorpay_service._mode_and_secrets()
+        mock_payments._mode_and_secrets()
 
 
-def test_razorpay_config_never_leaks_secrets_and_switches_modes(shop, monkeypatch):
+def test_mock_config_ignores_external_credentials_and_never_leaks_secrets(shop, monkeypatch):
     monkeypatch.setattr(settings, "razorpay_key_id", None)
-    monkeypatch.setattr(settings, "razorpay_key_secret", None)
-    monkeypatch.setattr(settings, "razorpay_webhook_secret", None)
-    local_cfg = shop.get("/api/payments/razorpay/config").raise_for_status().json()
+    local_cfg = shop.get("/api/payments/mock/config").raise_for_status().json()
     assert local_cfg["mode"] == "LOCAL_SIMULATED_MOCK"
     assert local_cfg["key_id"] is None
     assert local_cfg["checkout_enabled"] is True
     assert local_cfg["webhook_secret_configured"] is False
     assert "vyaparflow-local-sim" not in json.dumps(local_cfg)
 
-    from pydantic import SecretStr
+    import secrets
 
-    test_key = "rzp_" + "test_localkey1234"
-    monkeypatch.setattr(settings, "razorpay_key_id", test_key)
-    monkeypatch.setattr(settings, "razorpay_key_secret", SecretStr("top_secret_value"))
-    monkeypatch.setattr(settings, "razorpay_webhook_secret", SecretStr("wh_secret_value"))
-    test_cfg = shop.get("/api/payments/razorpay/config").raise_for_status().json()
-    assert test_cfg["mode"] == "RAZORPAY_TEST_MODE"
-    assert test_cfg["key_id"] == test_key
-    assert test_cfg["webhook_secret_configured"] is True
-    dumped = json.dumps(test_cfg)
-    assert "top_secret_value" not in dumped
-    assert "wh_secret_value" not in dumped
+    from fastapi.testclient import TestClient
+
+    for field in ("RAZORPAY_KEY_ID", "RAZORPAY_KEY_SECRET", "RAZORPAY_WEBHOOK_SECRET"):
+        monkeypatch.setenv(field, secrets.token_hex(32))
+    assert Settings().razorpay_key_id is None
+    test_cfg = shop.get("/api/payments/mock/config").raise_for_status().json()
+    assert test_cfg == local_cfg
+    assert test_cfg["mode"] == "LOCAL_SIMULATED_MOCK"
+    assert test_cfg["key_id"] is None
+    assert test_cfg["external_checkout"] is False
+    assert test_cfg["webhook_secret_configured"] is False
+    assert mock_payments.LOCAL_SIMULATOR_KEY_SECRET not in json.dumps(test_cfg)
+    assert mock_payments.LOCAL_SIMULATOR_WEBHOOK_SECRET not in json.dumps(test_cfg)
+    with TestClient(main.app) as anon:
+        assert anon.get("/api/payments/razorpay/config").status_code == 404
 
 
 def test_server_side_paise_calculation_and_overpayment_guard(shop, monkeypatch):
@@ -61,17 +63,17 @@ def test_server_side_paise_calculation_and_overpayment_guard(shop, monkeypatch):
 
     # Negative/zero and overpayment are rejected cleanly.
     zero = shop.post(
-        "/api/payments/razorpay/orders",
+        "/api/payments/mock/orders",
         json={"order_id": order["id"], "payment_scope": "advance", "custom_amount_inr": 0},
     )
     assert zero.status_code == 422
     over = shop.post(
-        "/api/payments/razorpay/orders",
+        "/api/payments/mock/orders",
         json={"order_id": order["id"], "payment_scope": "advance", "custom_amount_inr": 900},
     )
     assert over.status_code == 409
     mismatch_full = shop.post(
-        "/api/payments/razorpay/orders",
+        "/api/payments/mock/orders",
         json={"order_id": order["id"], "payment_scope": "full", "custom_amount_inr": 500},
     )
     assert mismatch_full.status_code == 409
@@ -79,7 +81,7 @@ def test_server_side_paise_calculation_and_overpayment_guard(shop, monkeypatch):
     # Default advance rounds to exact integer paise server-side (50% of 80000).
     adv = (
         shop.post(
-            "/api/payments/razorpay/orders",
+            "/api/payments/mock/orders",
             json={"order_id": order["id"], "payment_scope": "advance"},
         )
         .raise_for_status()
@@ -89,30 +91,12 @@ def test_server_side_paise_calculation_and_overpayment_guard(shop, monkeypatch):
     assert adv["currency"] == "INR"
     assert adv["mode"] == "LOCAL_SIMULATED_MOCK"
 
-    # Mock Razorpay Test Mode remote call with integer paise rounding (199.99 -> 19999 paise).
-    from pydantic import SecretStr
-
-    monkeypatch.setattr(settings, "razorpay_key_id", "rzp_" + "test_fakeunit01")
-    monkeypatch.setattr(settings, "razorpay_key_secret", SecretStr("fake_test_secret_01"))
-    captured_requests = []
-
-    class DummyResp:
-        status_code = 201
-
-        def __init__(self, body):
-            self._body = body
-
-        def json(self):
-            return self._body
-
-    def fake_http(method, url, auth, json, timeout):
-        captured_requests.append((method, url, auth, json))
-        return DummyResp({"id": "order_RzpRemote123", **json})
-
-    monkeypatch.setattr(razorpay_service.httpx, "request", fake_http)
+    # Exact paise must persist without contacting a provider.
+    import httpx
+    monkeypatch.setattr(httpx, "request", lambda *a, **kw: pytest.fail("external request"))
     remote_ord = (
         shop.post(
-            "/api/payments/razorpay/orders",
+            "/api/payments/mock/orders",
             json={
                 "order_id": order["id"],
                 "payment_scope": "advance",
@@ -122,16 +106,20 @@ def test_server_side_paise_calculation_and_overpayment_guard(shop, monkeypatch):
         .raise_for_status()
         .json()
     )
-    assert remote_ord["mode"] == "RAZORPAY_TEST_MODE"
+    assert remote_ord["mode"] == "LOCAL_SIMULATED_MOCK"
     assert remote_ord["amount_paise"] == 19999
-    assert remote_ord["razorpay_order_id"] == "order_RzpRemote123"
-    assert captured_requests[0][2][1] == "fake_test_secret_01"
-    assert captured_requests[0][3]["amount"] == 19999
+    assert remote_ord["razorpay_order_id"].startswith("order_sim_")
+    with Session(database.engine) as db:
+        stored = db.get(Payment, remote_ord["payment_record_id"])
+        assert stored.razorpay_order_id == remote_ord["razorpay_order_id"]
+        assert stored.amount_paise == 19999
+        assert stored.status == "reported"
+        assert stored.provider == "LOCAL_SIMULATED_MOCK"
 
     # Cancelled order cannot create Razorpay orders.
     advance(shop, order, "cancel")
     cancelled_attempt = shop.post(
-        "/api/payments/razorpay/orders",
+        "/api/payments/mock/orders",
         json={"order_id": order["id"], "payment_scope": "full"},
     )
     assert cancelled_attempt.status_code == 409
@@ -141,7 +129,7 @@ def test_checkout_hmac_verification_and_tampered_rejection(shop):
     order = book(shop, "Neha", "cake-1", 1, "2030-06-02T17:00").raise_for_status().json()
     created = (
         shop.post(
-            "/api/payments/razorpay/orders",
+            "/api/payments/mock/orders",
             json={"order_id": order["id"], "payment_scope": "full"},
         )
         .raise_for_status()
@@ -151,7 +139,7 @@ def test_checkout_hmac_verification_and_tampered_rejection(shop):
     rzp_pay_id = "pay_sim_checkout_1"
 
     bad = shop.post(
-        "/api/payments/razorpay/verify",
+        "/api/payments/mock/verify",
         json={
             "razorpay_order_id": rzp_order_id,
             "razorpay_payment_id": rzp_pay_id,
@@ -163,13 +151,13 @@ def test_checkout_hmac_verification_and_tampered_rejection(shop):
     assert before["account"]["verified_paise"] == 0
     assert before["account"]["outstanding_paise"] == 80000
 
-    sig = razorpay_service.sign_hmac_sha256(
-        razorpay_service.LOCAL_SIMULATOR_KEY_SECRET,
+    sig = mock_payments.sign_hmac_sha256(
+        mock_payments.LOCAL_SIMULATOR_KEY_SECRET,
         f"{rzp_order_id}|{rzp_pay_id}".encode(),
     )
     ok = (
         shop.post(
-            "/api/payments/razorpay/verify",
+            "/api/payments/mock/verify",
             json={
                 "razorpay_order_id": rzp_order_id,
                 "razorpay_payment_id": rzp_pay_id,
@@ -193,7 +181,7 @@ def test_checkout_hmac_verification_and_tampered_rejection(shop):
     # Replay /verify is idempotent and creating another order on paid balance fails.
     replay = (
         shop.post(
-            "/api/payments/razorpay/verify",
+            "/api/payments/mock/verify",
             json={
                 "razorpay_order_id": rzp_order_id,
                 "razorpay_payment_id": rzp_pay_id,
@@ -206,20 +194,19 @@ def test_checkout_hmac_verification_and_tampered_rejection(shop):
     assert replay["status"] == "already_verified"
     assert replay["order"]["account"]["verified_paise"] == 80000
     already_paid = shop.post(
-        "/api/payments/razorpay/orders",
+        "/api/payments/mock/orders",
         json={"order_id": order["id"], "payment_scope": "full"},
     )
     assert already_paid.status_code == 409
 
 
 def test_webhook_hmac_distinct_secret_dual_idempotency_and_forward_only(shop, monkeypatch):
-    from pydantic import SecretStr
 
     order = book(shop, "Kiran", "brownie", 2, "2030-06-03T16:00").raise_for_status().json()
     assert order["total_paise"] == 16000
     created = (
         shop.post(
-            "/api/payments/razorpay/orders",
+            "/api/payments/mock/orders",
             json={"order_id": order["id"], "payment_scope": "full"},
         )
         .raise_for_status()
@@ -227,10 +214,7 @@ def test_webhook_hmac_distinct_secret_dual_idempotency_and_forward_only(shop, mo
     )
     rzp_order_id = created["razorpay_order_id"]
 
-    # Ensure key_secret is NEVER accepted as a webhook fallback secret in RAZORPAY_TEST_MODE.
-    monkeypatch.setattr(settings, "razorpay_key_id", "rzp_" + "test_whcheck01")
-    monkeypatch.setattr(settings, "razorpay_key_secret", SecretStr("only_key_secret"))
-    monkeypatch.setattr(settings, "razorpay_webhook_secret", None)
+    # A checkout key must never authenticate events.
     unconfigured_payload = json.dumps(
         {
             "event": "payment.captured",
@@ -238,22 +222,18 @@ def test_webhook_hmac_distinct_secret_dual_idempotency_and_forward_only(shop, mo
         }
     ).encode("utf-8")
     no_fallback = shop.post(
-        "/api/payments/razorpay/webhook",
+        "/api/payments/mock/webhook",
         content=unconfigured_payload,
         headers={
-            "x-razorpay-signature": razorpay_service.sign_hmac_sha256(
-                "only_key_secret", unconfigured_payload
+            "x-mock-signature": mock_payments.sign_hmac_sha256(
+                mock_payments.LOCAL_SIMULATOR_KEY_SECRET, unconfigured_payload
             ),
-            "x-razorpay-event-id": "evt_fallback_reject",
+            "x-mock-event-id": "evt_fallback_reject",
         },
     )
     assert no_fallback.status_code == 401
 
-    # Switch back to configured webhook secret and test full webhook flow.
-    wh_secret = "distinct_webhook_secret_xyz"
-    monkeypatch.setattr(settings, "razorpay_key_id", None)
-    monkeypatch.setattr(settings, "razorpay_key_secret", None)
-    monkeypatch.setattr(settings, "razorpay_webhook_secret", SecretStr(wh_secret))
+    wh_secret = mock_payments.LOCAL_SIMULATOR_WEBHOOK_SECRET
 
     def send_webhook(event_name, event_id, payment_id, amount=16000, sig_override=None):
         raw = json.dumps(
@@ -272,14 +252,14 @@ def test_webhook_hmac_distinct_secret_dual_idempotency_and_forward_only(shop, mo
                 },
             }
         ).encode("utf-8")
-        sig = sig_override or razorpay_service.sign_hmac_sha256(wh_secret, raw)
+        sig = sig_override or mock_payments.sign_hmac_sha256(wh_secret, raw)
         with TestClient(main.app) as anon:
             return anon.post(
-                "/api/payments/razorpay/webhook",
+                "/api/payments/mock/webhook",
                 content=raw,
                 headers={
-                    "x-razorpay-signature": sig,
-                    "x-razorpay-event-id": event_id,
+                    "x-mock-signature": sig,
+                    "x-mock-event-id": event_id,
                     "content-type": "application/json",
                 },
             )
@@ -302,7 +282,7 @@ def test_webhook_hmac_distinct_secret_dual_idempotency_and_forward_only(shop, mo
     assert paid["account"]["verified_paise"] == 16000
     assert paid["account"]["outstanding_paise"] == 0
 
-    # Layer 1 idempotency: exact same x-razorpay-event-id ignored cleanly.
+    # Layer 1 idempotency: exact same x-mock-event-id ignored cleanly.
     dup1 = send_webhook("payment.captured", "evt_cap_1", "pay_wh_1").raise_for_status().json()
     assert dup1["status"] == "duplicate_ignored"
 
@@ -322,7 +302,7 @@ def test_webhook_hmac_distinct_secret_dual_idempotency_and_forward_only(shop, mo
     ord2 = book(shop, "Rohan", "brownie", 1, "2030-06-03T18:00").raise_for_status().json()
     c2 = (
         shop.post(
-            "/api/payments/razorpay/orders",
+            "/api/payments/mock/orders",
             json={"order_id": ord2["id"], "payment_scope": "full"},
         )
         .raise_for_status()
@@ -338,11 +318,11 @@ def test_webhook_hmac_distinct_secret_dual_idempotency_and_forward_only(shop, mo
     ).encode("utf-8")
     with TestClient(main.app) as anon:
         anon.post(
-            "/api/payments/razorpay/webhook",
+            "/api/payments/mock/webhook",
             content=fail_raw,
             headers={
-                "x-razorpay-signature": razorpay_service.sign_hmac_sha256(wh_secret, fail_raw),
-                "x-razorpay-event-id": "evt_fail_ord2",
+                "x-mock-signature": mock_payments.sign_hmac_sha256(wh_secret, fail_raw),
+                "x-mock-event-id": "evt_fail_ord2",
             },
         ).raise_for_status()
     ord2_after = next(o for o in shop.get("/api/bakery").json()["orders"] if o["id"] == ord2["id"])
@@ -352,14 +332,12 @@ def test_webhook_hmac_distinct_secret_dual_idempotency_and_forward_only(shop, mo
 
 
 def test_razorpay_payment_links_partial_and_full_refunds(shop, monkeypatch):
-    from pydantic import SecretStr
 
-    wh_secret = "plink_refund_wh_secret"
-    monkeypatch.setattr(settings, "razorpay_webhook_secret", SecretStr(wh_secret))
+    wh_secret = mock_payments.LOCAL_SIMULATOR_WEBHOOK_SECRET
     order = book(shop, "Divya", "cake-1", 1, "2030-06-04T17:00").raise_for_status().json()
     link = (
         shop.post(
-            "/api/payments/razorpay/payment-links",
+            "/api/payments/mock/payment-links",
             json={"order_id": order["id"], "payment_scope": "full"},
         )
         .raise_for_status()
@@ -379,11 +357,11 @@ def test_razorpay_payment_links_partial_and_full_refunds(shop, monkeypatch):
     ).encode("utf-8")
     with TestClient(main.app) as anon:
         anon.post(
-            "/api/payments/razorpay/webhook",
+            "/api/payments/mock/webhook",
             content=partial_raw,
             headers={
-                "x-razorpay-signature": razorpay_service.sign_hmac_sha256(wh_secret, partial_raw),
-                "x-razorpay-event-id": "evt_plink_partial_1",
+                "x-mock-signature": mock_payments.sign_hmac_sha256(wh_secret, partial_raw),
+                "x-mock-event-id": "evt_plink_partial_1",
             },
         ).raise_for_status()
 
@@ -394,7 +372,7 @@ def test_razorpay_payment_links_partial_and_full_refunds(shop, monkeypatch):
     # Issue partial refund (100 INR = 10000 paise).
     ref1 = (
         shop.post(
-            "/api/payments/razorpay/refunds",
+            "/api/payments/mock/refunds",
             json={"payment_id": link["payment_record_id"], "amount_paise": 10000, "reason": "Partial adjust"},
         )
         .raise_for_status()
@@ -409,7 +387,7 @@ def test_razorpay_payment_links_partial_and_full_refunds(shop, monkeypatch):
 
     # Attempting to over-refund (> remaining 20000 paise) is blocked.
     over_ref = shop.post(
-        "/api/payments/razorpay/refunds",
+        "/api/payments/mock/refunds",
         json={"payment_id": link["payment_record_id"], "amount_paise": 25000},
     )
     assert over_ref.status_code == 409
@@ -417,7 +395,7 @@ def test_razorpay_payment_links_partial_and_full_refunds(shop, monkeypatch):
     # Refund remaining 20000 paise -> settled cleanly.
     ref2 = (
         shop.post(
-            "/api/payments/razorpay/refunds",
+            "/api/payments/mock/refunds",
             json={"payment_id": link["payment_record_id"], "amount_paise": 20000},
         )
         .raise_for_status()

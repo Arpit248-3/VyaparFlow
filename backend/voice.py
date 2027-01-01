@@ -185,15 +185,15 @@ def r5_status() -> list[dict[str, str]]:
     return [
         {
             "key": "voice_provider_integration",
-            "label": "Voice provider integration",
+            "label": "Groq Whisper and Gemini adapters",
             "status": "VERIFIED",
-            "detail": "Groq Whisper and Gemini were checked in earlier runs. Wispr Flow has a configurable adapter and is pending a live comparison.",
+            "detail": "Historical adapter checks only. Wispr Flow is disabled and unverified.",
         },
         {
             "key": "english_synthetic_transcription",
             "label": "English synthetic transcription",
             "status": "VERIFIED",
-            "detail": "Verified on synthetic English WAV fixtures and Chromium microphone tests.",
+            "detail": "Historical synthetic English fixtures only. Physical microphone checks remain pending.",
         },
         {
             "key": "hinglish_ambiguity_handling",

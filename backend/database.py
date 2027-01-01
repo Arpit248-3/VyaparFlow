@@ -11,6 +11,10 @@ class Base(DeclarativeBase):
 
 def make_engine(url: str):
     options = {"poolclass": NullPool} if settings.app_env == "production" else {"pool_pre_ping": True}
+    if url.startswith("postgresql+psycopg:"):
+        options["connect_args"] = {"prepare_threshold": None, "connect_timeout": 10}
+        if settings.app_env != "production":
+            options.update(pool_size=4, max_overflow=2, pool_timeout=10)
     engine = create_engine(url, hide_parameters=True, **options)
     if engine.dialect.name == "sqlite":
 

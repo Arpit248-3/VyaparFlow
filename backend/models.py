@@ -1,4 +1,5 @@
 from datetime import datetime
+from secrets import randbelow
 
 from sqlalchemy import (
     JSON,
@@ -47,6 +48,8 @@ class OwnerSession(Base):
 
 class Product(Base):
     __tablename__ = "products"
+    dish_id: Mapped[int] = mapped_column(default=lambda: randbelow(2_147_483_647) + 1)
+
     workspace_id: Mapped[str] = mapped_column(
         ForeignKey("workspaces.id"), primary_key=True
     )
@@ -69,7 +72,9 @@ class Product(Base):
         JSON, nullable=True
     )
     active: Mapped[bool] = mapped_column(default=True, server_default=sa_true())
-    __table_args__ = (CheckConstraint("price_paise > 0", name="positive_price"),)
+    __table_args__ = (
+        Index("uq_products_dish_id", "workspace_id", "dish_id", unique=True),
+        CheckConstraint("price_paise > 0", name="positive_price"),)
 
 
 class Proposal(Base):
@@ -109,6 +114,8 @@ class Proposal(Base):
 
 class Order(Base):
     __tablename__ = "orders"
+    order_number: Mapped[int] = mapped_column(default=lambda: randbelow(2_147_483_647) + 1)
+
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
     workspace_id: Mapped[str] = mapped_column(ForeignKey("workspaces.id"), index=True)
     proposal_id: Mapped[str] = mapped_column(String(36), unique=True)
@@ -125,6 +132,7 @@ class Order(Base):
         DateTime(timezone=True), server_default=func.now()
     )
     __table_args__ = (
+        Index("uq_orders_order_number", "workspace_id", "order_number", unique=True),
         Index("uq_order_workspace_id", "workspace_id", "id", unique=True),
         ForeignKeyConstraint(
             ["workspace_id", "proposal_id"], ["proposals.workspace_id", "proposals.id"]
@@ -294,6 +302,7 @@ class Turn(Base):
     items: Mapped[list] = mapped_column(JSON, default=list)
     evidence: Mapped[dict] = mapped_column(JSON, default=dict)
     receipt: Mapped[dict | None] = mapped_column(JSON)
+    qumi_proposal: Mapped[dict | None] = mapped_column(JSON)
     __table_args__ = (
         ForeignKeyConstraint(
             ["workspace_id", "proposal_id"], ["proposals.workspace_id", "proposals.id"]

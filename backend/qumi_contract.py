@@ -8,7 +8,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from jsonschema import Draft202012Validator, FormatChecker, validators
 
-HANDOFF = Path(__file__).resolve().parents[1] / "qumi-app" / "docs"
+HANDOFF = Path(__file__).resolve().parents[1] / "contracts" / "qumi"
 SCHEMA = json.loads((HANDOFF / "ai-proposal.schema.json").read_text(encoding="utf8"))
 # JSON Schema accepts 1.0 as an integer. Qumi requires integer JSON tokens.
 StrictValidator = validators.extend(

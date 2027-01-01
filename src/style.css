@@ -240,7 +240,7 @@ main:not(.with-sidebar) footer { max-width: 980px; margin-inline: auto; }
   header .mobile-menu-btn, header .language button, header .theme-button { padding: .4rem .45rem; min-width: 40px; }
   header .language-picker { width: 38px; }
 }
-.catalogue-sort select, .layout-switcher, .wa-copy-rows code, .rzp-guide code, .review-sheet blockquote, .guardian-panel, .claim { max-width: 100%; overflow-wrap: anywhere; }
+.catalogue-sort select, .layout-switcher, .wa-copy-rows code, .review-sheet blockquote, .guardian-panel, .claim { max-width: 100%; overflow-wrap: anywhere; }
 .audit-filter-row { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .65rem; }
 .audit-table-wrap { overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: var(--field); background: var(--panel); }
 .audit-table { width: 100%; border-collapse: collapse; font-size: .84rem; text-align: left; }
@@ -451,19 +451,6 @@ button.reject:hover { background: var(--error-bg); }
 .checkbox-inline { display: flex; align-items: center; gap: .5rem; }
 .checkbox-inline input { width: auto; min-height: 20px; }
 
-.rzp-modal-head { display: flex; gap: .75rem; justify-content: space-between; align-items: flex-start; }
-.rzp-modal-head > button { width: auto; min-height: 44px; padding: .45rem .65rem; }
-.rzp-modal-body { display: grid; gap: .8rem; }
-.rzp-scope-group { border: 1px solid var(--line); border-radius: var(--field); padding: .75rem; display: grid; gap: .45rem; }
-.rzp-scope-group label { display: flex; align-items: center; gap: .5rem; font-weight: 500; }
-.rzp-scope-group input { width: auto; min-height: 20px; }
-.rzp-vpa-grid, .rzp-modal-actions, .rzp-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: .5rem; }
-.rzp-vpa-grid button, .rzp-modal-actions button, .rzp-actions button { width: auto; min-height: 44px; padding: .5rem .85rem; }
-.rzp-badge { display: inline-flex; align-items: center; gap: .3rem; font-size: .75rem; font-weight: 700; letter-spacing: .02em; padding: .2rem .55rem; border-radius: .45rem; background: var(--warn-bg); color: var(--warning); border: 1px solid var(--line); margin-left: .4rem; }
-.rzp-badge[data-mode="OWNER_MANUAL_RECEIPT"] { background: var(--panel); color: var(--muted); }
-.rzp-badge[data-mode="RAZORPAY_TEST_MODE"] { background: var(--secondary-soft); color: var(--secondary); }
-.rzp-status-banner { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: .65rem; }
-.rzp-guide { background: var(--panel); border: 1px solid var(--line); border-radius: var(--field); padding: .55rem .85rem; margin-bottom: .85rem; }
 .claim-row { display: grid; gap: .35rem; margin-bottom: .45rem; }
 
 /* Catalogue Toolbar, Pills & Clickable Cards */

@@ -38,6 +38,9 @@ __pycache__
 *.opus
 *.aac
 VyaparFlow_Plan
+qumi-app
+integration_reference
+.playwright-mcp
 docs
 tests
 scripts

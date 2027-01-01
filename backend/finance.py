@@ -39,10 +39,6 @@ def account(order: Order, payments: list[Payment], refunds: list[Refund]):
                 "provider": row.provider or "OWNER_MANUAL_RECEIPT",
                 "payment_status": row.payment_status or "created",
                 "verification_method": row.verification_method or "owner_manual",
-                "razorpay_order_id": row.razorpay_order_id,
-                "razorpay_payment_id": row.razorpay_payment_id,
-                "razorpay_payment_link_id": row.razorpay_payment_link_id,
-                "razorpay_payment_link_url": row.razorpay_payment_link_url,
             }
             for row in payments
         ],

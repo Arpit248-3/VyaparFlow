@@ -14,14 +14,14 @@ const directory = mkdtempSync(join('.cache', 'browser-'))
 const environment = {
   ...process.env,
   APP_ENV: 'test',
-  DATABASE_URL: 'sqlite:///' + join(directory, 'smoke.db').replaceAll('\\', '/'),
+  DATABASE_URL: 'sqlite:///' + join(directory, 'test.db'),
+  MIGRATION_DATABASE_URL: 'sqlite:///' + join(directory, 'test.db'),
   GEMINI_API_KEY: '',
   GROQ_API_KEY: '',
   WISPR_FLOW_API_KEY: '',
   SPEECH_PROVIDER: 'auto',
   GROQ_FALLBACK_ENABLED: 'false',
 }
-environment.MIGRATION_DATABASE_URL = environment.DATABASE_URL
 
 async function loopbackPort() {
   const socket = reserveServer()

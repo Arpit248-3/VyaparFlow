@@ -14,7 +14,7 @@ ROOT_FILES = {
     "package-lock.json", "package.json", "playwright.config.ts", "pyproject.toml",
     "tsconfig.json", "uv.lock", "vercel.json", "vite.config.ts",
 }
-SOURCE_DIRS = {".agents", "backend", "docs", "migrations", "qumi-app", "scripts", "src", "tests"}
+SOURCE_DIRS = {".agents", "contracts", "public", "backend", "docs", "migrations", "qumi-app", "scripts", "src", "tests"}
 MUST_IGNORE = (
     ".env", ".env.preview.local", ".vercel/project.json", ".neon/connection",
     ".aws/credentials", ".cache/capture.png", ".venv/pyvenv.cfg", "dist/index.html",
@@ -74,8 +74,8 @@ def main():
     keys = {"GEMINI_API_KEY", "GROQ_API_KEY", "VERCEL_AUTOMATION_BYPASS_SECRET"}
     secrets = {str(Path.home()), Path.home().as_posix()}
     for values in (dotenv_values(root / ".env"), os.environ):
-        secrets.update(values.get(key) for key in keys)
-        for key in ("DATABASE_URL", "MIGRATION_DATABASE_URL"):
+        secrets.update(values.get(key) for key in values if key in keys or key.endswith(("_KEY", "_TOKEN", "_SECRET")))
+        for key in ("DATABASE_URL", "MIGRATION_DATABASE_URL", "PREVIEW_DATABASE_URL", "PRODUCTION_DATABASE_URL"):
             value = values.get(key)
             if value and value.startswith("postgresql"):
                 secrets.add(value)

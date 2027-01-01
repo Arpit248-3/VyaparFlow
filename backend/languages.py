@@ -4,9 +4,14 @@ import re
 from typing import Literal
 from unicodedata import decimal, normalize
 
-Language = Literal["en", "hi", "hi-Latn", "kn", "ta", "te", "mr", "bn"]
+Language = Literal["en", "hi", "hi-Latn", "kn", "ta", "te", "mr", "bn", "gu", "ml", "pa", "ur", "or", "as"]
 
 SCRIPTS = {
+    "gu": r"[\u0a80-\u0aff]",
+    "ml": r"[\u0d00-\u0d7f]",
+    "pa": r"[\u0a00-\u0a7f]",
+    "ur": r"[\u0600-\u06ff]",
+    "or": r"[\u0b00-\u0b7f]",
     "kn": r"[\u0c80-\u0cff]",
     "ta": r"[\u0b80-\u0bff]",
     "te": r"[\u0c00-\u0c7f]",

@@ -4,7 +4,6 @@ import { request, type Bakery, type CustomerProfile, type Draft, type Order } fr
 import { KitchenSlip } from './Handoffs'
 import { OrderActions } from './Inventory'
 import { Payments } from './BusinessDay'
-import type { RazorpayConfig } from './RazorpayModal'
 import { useMoney, useText } from './language'
 
 type Props = {
@@ -22,7 +21,6 @@ export function WorkspaceViews({ view, bakery, busy, run, review, openOrder, fol
   const money = useMoney()
   const [date, setDate] = useState(bakery.day.date)
   const [query, setQuery] = useState('')
-  const [rzpConfig, setRzpConfig] = useState<RazorpayConfig | null>(null)
   const [crmProfiles, setCrmProfiles] = useState<CustomerProfile[]>([])
   const [addCustOpen, setAddCustOpen] = useState(false)
   const [custName, setCustName] = useState('')
@@ -32,16 +30,6 @@ export function WorkspaceViews({ view, bakery, busy, run, review, openOrder, fol
   const [custError, setCustError] = useState('')
   const [resetInput, setResetInput] = useState('')
   const [resetNotice, setResetNotice] = useState('')
-
-  useEffect(() => {
-    if (view !== 'payments') return
-    let active = true
-    fetch('/api/payments/razorpay/config', { cache: 'no-store' })
-      .then(r => (r.ok ? r.json() : null))
-      .then(data => { if (active && data) setRzpConfig(data) })
-      .catch(() => {})
-    return () => { active = false }
-  }, [view, bakery])
 
   const loadCustomers = useCallback(async () => {
     try {
@@ -239,23 +227,9 @@ export function WorkspaceViews({ view, bakery, busy, run, review, openOrder, fol
 
   if (view === 'payments') return <section className="panel module">
     <h2 id="payments" tabIndex={-1}>{t('Payments')}</h2>
-    <div className="rzp-status-banner">
-      <span className="rzp-badge" data-mode={rzpConfig?.mode ?? 'LOCAL_SIMULATED_MOCK'}>
-        {rzpConfig?.mode === 'RAZORPAY_TEST_MODE'
-          ? 'RAZORPAY TEST MODE — NO REAL MONEY'
-          : 'LOCAL SIMULATED MOCK — NO REAL MONEY'}
-      </span>
-      <span className="order-state" data-stage={rzpConfig?.webhook_secret_configured ? 'fulfilled' : 'preparing'}>
-        {rzpConfig?.webhook_secret_configured ? 'Webhook secret configured' : 'Local simulator webhook HMAC active'}
-      </span>
-    </div>
-    <details className="rzp-guide">
-      <summary>{t('Razorpay Test Mode Setup & Test Credentials')}</summary>
-      <p className="hint">
-        Configure <code>RAZORPAY_KEY_ID</code> (Test Key only — live keys are rejected), <code>RAZORPAY_KEY_SECRET</code>, and a separate{' '}
-        <code>RAZORPAY_WEBHOOK_SECRET</code> in <code>.env</code>. When unset, VyaparFlow runs the Local Deterministic Simulator using the exact same{' '}
-        HMAC-SHA256 verification and raw-body webhook pipeline. Test UPI VPAs: <code>success@razorpay</code>, <code>failure@razorpay</code>, <code>pending@razorpay</code>.
-      </p>
+    <p className="hint">LOCAL SIMULATED MOCK — NO REAL MONEY</p>
+    <details><summary>How mock verification works</summary>
+      <p>{t('No money moves. Verify each claim before it counts as received.')} Simulated checkout uses HMAC verification.</p>
     </details>
     {bakery.orders.map(order => <div key={order.id} className="order-card">
       <h3>{order.customer} · {order.pickup.slice(0, 10)}</h3>

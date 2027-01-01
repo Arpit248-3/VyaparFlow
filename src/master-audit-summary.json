@@ -34,13 +34,13 @@
     },
     {
       "id": "payments",
-      "category": "Payments, Claims & Razorpay Test/Mock",
-      "mode": "LOCAL_SIMULATED",
-      "scope": "Manual advance claims, Checkout & Raw-Body Webhook HMAC-SHA256, Test Links, Refunds, rzp_live_ block",
-      "passed": 15,
-      "total": 15,
-      "pending": 0,
-      "summary": "Zero real-money movement; Razorpay Test Mode & Local Deterministic Simulator execute identical cryptographic verification."
+      "category": "Manual payment claims and refunds",
+      "mode": "PENDING",
+      "scope": "Owner verification and historical simulated receipts",
+      "passed": 0,
+      "total": 1,
+      "pending": 1,
+      "summary": "Integration recheck pending. No checkout or bank settlement."
     },
     {
       "id": "whatsapp",

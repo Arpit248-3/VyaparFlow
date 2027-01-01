@@ -93,6 +93,10 @@ export function Review({ draft, products, orders, preference, busy, run, onSave,
       <h2 id="proposal-heading" tabIndex={-1}>{headingText}</h2>
       <p className="customer"><MessageSquareText size={17} aria-hidden="true" />{draft.customer}</p>
       <blockquote className="source-message">{draft.source}</blockquote>
+      {draft.summary_en && <div className="panel" lang="en">
+        <strong>Original request · for review</strong>
+        <p>{draft.summary_en}</p>
+      </div>}
       <p className="hint interpretation">{draft.mode === 'manual'
         ? <UserRound size={18} aria-hidden="true" /> : <Sparkles size={18} aria-hidden="true" />}
         {draft.mode === 'manual'

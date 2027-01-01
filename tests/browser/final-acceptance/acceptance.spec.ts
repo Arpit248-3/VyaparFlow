@@ -16,7 +16,7 @@ test.describe('Final Acceptance Browser Suite (Isolated Ephemeral Workspace)', (
     // Clear pre-session 401 probes from initial unauthenticated mount check
     errors.length = 0
 
-    // 1. Customer 1 (Riya): Book 1 kg cake (₹800), modify to 1.5 kg (₹1,200), verify ₹500 manual + ₹700 Razorpay Mock
+    // 1. Customer 1 (Riya): Book 1 kg cake (₹800), modify to 1.5 kg (₹1,200), verify ₹500 manual + ₹700 HMAC Mock
     await page.getByLabel('Customer name').fill('Riya')
     await page.getByLabel('Customer message').fill('Didi kal evening 5 baje 1 kg eggless chocolate cake chahiye Happy Birthday Riya')
     await page.getByRole('button', { name: 'Review message' }).click()
@@ -44,7 +44,7 @@ test.describe('Final Acceptance Browser Suite (Isolated Ephemeral Workspace)', (
     await expect(riyaCard).toContainText('₹1,200')
     await expect(riyaCard).toContainText('Revision 2')
 
-    // Record ₹500 manual claim, verify balance unchanged until owner verifies, then collect ₹700 via Razorpay simulator
+    // Record ₹500 manual claim, verify balance unchanged until owner verifies, then collect ₹700 via HMAC simulator
     await riyaCard.getByText(/Mock payments/).click()
     await riyaCard.getByLabel('Amount in rupees').fill('500')
     await riyaCard.getByLabel('Fictional payment reference').fill('GOLDEN-ADV-500')
@@ -55,11 +55,11 @@ test.describe('Final Acceptance Browser Suite (Isolated Ephemeral Workspace)', (
     await expect(riyaCard).toContainText('₹700 due')
     await expect(riyaCard).toContainText('Verified receipts ₹500')
 
-    await riyaCard.getByRole('button', { name: 'Collect via Razorpay (Test)' }).click()
+    await riyaCard.getByRole('button', { name: 'Simulate payment' }).click()
     const rzpDialog = page.getByRole('dialog')
     await expect(rzpDialog).toBeVisible()
-    await rzpDialog.getByRole('button', { name: 'Create Razorpay Order' }).click()
-    await rzpDialog.getByRole('button', { name: /Pay Success/ }).click()
+    await rzpDialog.getByRole('button', { name: 'Create mock payment' }).click()
+    await rzpDialog.getByRole('button', { name: /Confirm simulated receipt/ }).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(riyaCard).toContainText('No balance due')
     await expect(riyaCard).toContainText('Verified receipts ₹1,200')

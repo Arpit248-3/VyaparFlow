@@ -69,6 +69,7 @@ export type AiDiagnostic = {
 export type Draft = Details & {
   id: string; customer: string; source: string; mode: 'manual' | 'ai'; version: number; total_paise: number | null
   thread_id: string; intent: string; items: Item[]; question: string | null; duplicate: boolean
+  summary_en?: string | null
   clarification_required?: boolean; clarification_code?: string | null
   guardian_flags?: GuardianFlag[]
   reply_draft?: string | null
@@ -87,6 +88,7 @@ export type Draft = Details & {
     alternatives: { sku: string; quantity: number }[] } | null
 }
 export type Order = {
+  order_number?: number
   id: string; customer: string; product: string; quantity: number; pickup: string; notes: string; total_paise: number
   thread_id: string; revision: number; items: Item[]
   status: 'confirmed' | 'preparing' | 'cancelled' | 'ready' | 'fulfilled'
@@ -95,8 +97,6 @@ export type Order = {
     claims: {
       id: string; reference: string; amount_paise: number; status: string
       provider?: string; payment_status?: string; verification_method?: string
-      razorpay_order_id?: string | null; razorpay_payment_id?: string | null
-      razorpay_payment_link_id?: string | null; razorpay_payment_link_url?: string | null
     }[]
   }
 }
@@ -113,6 +113,7 @@ export type SpeechStatusItem = {
   key: string; label: string; status: string; detail: string
 }
 export type Bakery = {
+  qumi_enabled?: boolean
   pickup_limit: number; minimum_notice: number; speech_provider: string | null
   speech_status?: SpeechStatusItem[]
   catalogue_summary?: CatalogueSummary

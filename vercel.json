@@ -4,7 +4,7 @@
   "buildCommand": "npm ci && npm run build",
   "functions": {
     "backend/vercel.py": {
-      "includeFiles": "dist/**",
+      "includeFiles": "{dist/**,contracts/qumi/**}",
       "excludeFiles": "{.env*,.cache/**,docs/**,tests/**,scripts/**,VyaparFlow_Plan/**}"
     }
   },

@@ -12,7 +12,7 @@ from backend.qumi_contract import HANDOFF, validate_proposal
 
 
 def main():
-    sys.path.insert(0, str(HANDOFF.parent))
+    sys.path.insert(0, str(HANDOFF.parents[1] / "qumi-app"))
     from qumi.api import create_app
 
     examples = json.loads((HANDOFF / "inbox-examples.json").read_text(encoding="utf8"))

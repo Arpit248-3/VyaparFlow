@@ -2,10 +2,10 @@ import { useText, useMoney, useLocale } from './language'
 import { useEffect, useState } from 'react'
 import type { Bakery, Day, Draft, Order } from './bakery'
 import { request } from './bakery'
+import { MockCheckout } from './MockCheckout'
 import { Reply } from './Replies'
 import { Metrics, WeekChart, StatusChart } from './Dashboard'
-import { ArrowRight, CircleAlert, Clock3, Copy, CreditCard, Link2, RotateCcw, SquarePen } from 'lucide-react'
-import { RazorpayModal } from './RazorpayModal'
+import { ArrowRight, CircleAlert, Clock3, SquarePen } from 'lucide-react'
 
 type PaymentProps = {
   order: Order
@@ -20,10 +20,6 @@ export function Payments({ order, claims, busy, run }: PaymentProps) {
   const { account } = order
   const [key, setKey] = useState(() => crypto.randomUUID())
   const [pending, setPending] = useState<{ path: string; label: string; data: object; revision: number } | null>(null)
-  const [rzpOpen, setRzpOpen] = useState(false)
-  const [linkResult, setLinkResult] = useState<{ short_url: string; amount_paise: number; mode: string } | null>(null)
-  const [refundTarget, setRefundTarget] = useState<{ paymentId: string; maxPaise: number; amountInr: string } | null>(null)
-  const [rzpError, setRzpError] = useState('')
   const path = '/orders/' + order.id
   const outstanding = account.outstanding_paise
   const stale = pending !== null && pending.revision !== order.revision
@@ -36,16 +32,6 @@ export function Payments({ order, claims, busy, run }: PaymentProps) {
     })
   }
   const net = account.verified_paise - account.refunded_paise
-  async function createPaymentLink() {
-    setRzpError('')
-    await run(async () => {
-      const created = await request<{ short_url: string; amount_paise: number; mode: string }>(
-        '/payments/razorpay/payment-links',
-        { order_id: order.id, payment_scope: 'full' },
-      )
-      setLinkResult(created)
-    })
-  }
   return <details className="payments" id={'payments-' + order.id}>
     <summary>{t('Mock payments')} · {outstanding ? money(outstanding) + ' ' + t('due') : t('No balance due')}</summary>
     <p>{t('Verified receipts')} {money(account.verified_paise)}</p>
@@ -58,56 +44,6 @@ export function Payments({ order, claims, busy, run }: PaymentProps) {
         <div className="legend"><span>{t('Net received')} {money(net)}</span><span>{t('Outstanding')} {money(outstanding)}</span></div>
       </div>}
     {account.refunded_paise > 0 && <p>{t('Refunded')} {money(account.refunded_paise)}</p>}
-    {order.status !== 'cancelled' && outstanding > 0 && <div className="rzp-actions">
-      <button type="button" disabled={busy} onClick={() => setRzpOpen(true)}>
-        <CreditCard size={16} aria-hidden="true" />{t('Collect via Razorpay (Test)')}
-      </button>
-      <button type="button" className="quiet" disabled={busy} onClick={() => void createPaymentLink()}>
-        <Link2 size={16} aria-hidden="true" />{t('Create Test Payment Link')}
-      </button>
-    </div>}
-    {linkResult && <div className="question" role="status">
-      <p>
-        <span className="rzp-badge" data-mode={linkResult.mode}>
-          {linkResult.mode === 'RAZORPAY_TEST_MODE' ? 'RAZORPAY TEST LINK' : 'LOCAL SIMULATED LINK'}
-        </span>{' '}
-        {money(linkResult.amount_paise)}: <code>{linkResult.short_url}</code>
-      </p>
-      <button type="button" className="quiet" onClick={() => void navigator.clipboard?.writeText(linkResult.short_url)}>
-        <Copy size={14} aria-hidden="true" />{t('Copy')}
-      </button>
-    </div>}
-    {rzpError && <p className="question" role="alert">{rzpError}</p>}
-    {rzpOpen && <RazorpayModal
-      order={order}
-      onClose={() => setRzpOpen(false)}
-      onCompleted={() => run(async () => {})}
-    />}
-    {refundTarget && <div className="question">
-      <p>{t('Issue Test Refund')} ({t('Max')} {money(refundTarget.maxPaise)})</p>
-      <label>{t('Refund amount in rupees')}
-        <input
-          type="number"
-          min="1"
-          max={(refundTarget.maxPaise / 100).toFixed(2)}
-          step="0.01"
-          value={refundTarget.amountInr}
-          onChange={e => setRefundTarget({ ...refundTarget, amountInr: e.target.value })}
-        />
-      </label>
-      <button type="button" disabled={busy} onClick={() => {
-        setRzpError('')
-        run(async () => {
-          await request('/payments/razorpay/refunds', {
-            payment_id: refundTarget.paymentId,
-            amount_paise: Math.round(Number(refundTarget.amountInr) * 100),
-            reason: 'Owner issued Test Mode refund',
-          })
-          setRefundTarget(null)
-        })
-      }}>{t('Confirm Test Refund')}</button>
-      <button type="button" className="quiet" onClick={() => setRefundTarget(null)}>{t('Go back')}</button>
-    </div>}
     {pending ? <div className="question">
       <p>{pending.label}</p>
       {stale && <p>{t('The order changed. Open this confirmation again.')}</p>}
@@ -117,17 +53,11 @@ export function Payments({ order, claims, busy, run }: PaymentProps) {
       {account.claims.map(claim => {
         const provider = claim.provider ?? 'OWNER_MANUAL_RECEIPT'
         const isManual = provider === 'OWNER_MANUAL_RECEIPT'
-        const canRefund = !isManual && claim.status === 'verified' &&
-          ['captured', 'partially_refunded'].includes(claim.payment_status ?? '')
         return <div key={claim.id} className="claim-row">
           <p className={'claim ' + claim.status}>
             {money(claim.amount_paise)} · {t(claim.status)} · {claim.reference}
-            <span className="rzp-badge" data-mode={provider}>
-              {provider === 'RAZORPAY_TEST_MODE'
-                ? 'RAZORPAY TEST MODE — NO REAL MONEY'
-                : provider === 'LOCAL_SIMULATED_MOCK'
-                  ? 'LOCAL SIMULATED MOCK'
-                  : 'MANUAL OWNER RECEIPT'}
+            <span className="order-state">
+              {isManual ? t('Manual mock receipt') : provider === 'LOCAL_SIMULATED_MOCK' ? 'LOCAL SIMULATED MOCK' : t('Historical simulated payment')}
             </span>
             {claim.payment_status && !isManual && <span className="order-state">{claim.payment_status}</span>}
           </p>
@@ -140,17 +70,9 @@ export function Payments({ order, claims, busy, run }: PaymentProps) {
                   : t('Reject this payment claim?'),
               })}>{action === 'verify' ? t('Verify receipt') : t('Reject claim')}</button>)}
           </div>}
-          {canRefund && <div className="flex gap-2">
-            <button type="button" className="quiet" disabled={busy} onClick={() => setRefundTarget({
-              paymentId: claim.id,
-              maxPaise: claim.amount_paise,
-              amountInr: (claim.amount_paise / 100).toFixed(2),
-            })}>
-              <RotateCcw size={15} aria-hidden="true" />{t('Issue Test Refund')}
-            </button>
-          </div>}
         </div>
       })}
+      <MockCheckout order={order} busy={busy} run={run} />
       {account.refund_due_paise > 0 && <button disabled={busy} onClick={() => setPending({
         path: path + '/refunds', label: t('Record a simulated refund of') + ' ' + money(account.refund_due_paise) + '?',
         data: { amount_paise: account.refund_due_paise }, revision: order.revision,
@@ -215,7 +137,7 @@ export function BusinessDay({ bakery, busy, onReview, onOpenOrder, layoutMode, o
     { href: '#approvals', title: 'Approvals', hint: 'Check AI Quality Guardian flags, confirm IST pickup & DB price, and approve manually.' },
     { href: '#catalogue', title: 'Catalogue', hint: 'Inspect any product card to check BOM recipe stock & allergen matrix.' },
     { href: '#kitchen', title: 'Kitchen', hint: 'Track batch ingredient rollups, hourly capacity limits, and stage preparation.' },
-    { href: '#payments', title: 'Payments', hint: 'Collect via Razorpay Test Mode / Local Simulator or record manual owner receipts.' },
+    { href: '#payments', title: 'Payments', hint: 'Review claims, record mock receipts and reconcile refunds.' },
   ] as const
   const [report, setReport] = useState<{ bakery: Bakery; attempt: number; days: Day[] | null }>()
   useEffect(() => {
@@ -383,9 +305,9 @@ export function BusinessDay({ bakery, busy, onReview, onOpenOrder, layoutMode, o
         <dt>{t('Refunds to review now')}</dt><dd>{money(day.refund_due_paise)}</dd>
         <dt>{t('Refunds recorded')}</dt><dd>{money(day.refunded_paise)}</dd>
         {day.verified_by_provider && <>
-          <dt>RAZORPAY TEST MODE</dt><dd>{money(day.verified_by_provider.RAZORPAY_TEST_MODE ?? 0)}</dd>
-          <dt>LOCAL SIMULATED MOCK</dt><dd>{money(day.verified_by_provider.LOCAL_SIMULATED_MOCK ?? 0)}</dd>
-          <dt>MANUAL OWNER RECEIPT</dt><dd>{money(day.verified_by_provider.OWNER_MANUAL_RECEIPT ?? 0)}</dd>
+          <dt>Historical test receipts</dt><dd>{money(day.verified_by_provider.RAZORPAY_TEST_MODE ?? 0)}</dd>
+          <dt>Historical simulated receipts</dt><dd>{money(day.verified_by_provider.LOCAL_SIMULATED_MOCK ?? 0)}</dd>
+          <dt>Manual mock receipts</dt><dd>{money(day.verified_by_provider.OWNER_MANUAL_RECEIPT ?? 0)}</dd>
         </>}
       </dl>
       <span className="hint">{t('Current order stages for today’s pickups')}</span>
