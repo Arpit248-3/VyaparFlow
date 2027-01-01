@@ -7,7 +7,7 @@ import type { Bakery, Draft, Order } from './bakery'
 import { Review } from './Review'
 import { Inventory, OrderActions } from './Inventory'
 import { BusinessDay, Payments } from './BusinessDay'
-import { Voice } from './Voice'
+import { OrderVoice } from './OrderVoice'
 import { confirmation, Reply } from './Replies'
 import { Questions } from './Questions'
 import { KitchenSlip, OrderTimeline, Preference } from './Handoffs'
@@ -390,7 +390,7 @@ function Workspace({ language, setLanguage }: { language: Locale; setLanguage: (
                     <label>{t('Customer message')}<textarea name="source" rows={5} required maxLength={1600}
                       value={source} onChange={event => setSource(event.target.value)}
                       placeholder={t('One eggless chocolate cake for pickup tomorrow at 5 pm…')} /></label>
-                    <Voice key={threadId} disabled={busy} onTranscript={text => setSource(previous => previous ? previous + '\n' + text : text)} />
+                    <OrderVoice source={source} key={threadId} disabled={busy} onTranscript={text => setSource(previous => previous ? previous + '\n' + text : text)} />
                     <p className="hint">{t('Use fictional details only. AI sends the message to Gemini and may use Groq if enabled.')}</p>
                     {source.length > 1600 && <p role="alert">{t('Shorten the message to 1,600 characters.')}</p>}
                     <button disabled={busy || source.length > 1600}>{t('Review message')} <ArrowRight size={18} aria-hidden="true" /></button>

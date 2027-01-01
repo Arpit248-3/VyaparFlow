@@ -338,3 +338,30 @@ test('Wispr stream shows interim text and keeps the final transcript editable', 
   await sheet.getByRole('button', {name: 'Use transcript'}).click()
   await expect(sheet.getByLabel('Customer message')).toHaveValue('Three cakes')
 })
+
+test('Qumi sends the corrected customer message and retries with the same ID', async ({ page }) => {
+  const sent: {recording_id: string; transcript: string}[] = []
+  await page.route('**/api/voice/qumi', route => {
+    if (route.request().method() === 'GET') return route.fulfill({json: {enabled: true}})
+    sent.push(route.request().postDataJSON())
+    return sent.length === 1
+      ? route.fulfill({status: 503, json: {detail: 'Retry Qumi'}})
+      : route.fulfill({json: {inbox_id: 11, replayed: true}})
+  })
+  await page.goto('/')
+  await page.getByRole('button', {name: 'Start a fresh workspace'}).click()
+  const sheet = page.locator('.sheet')
+  await sheet.getByLabel('Customer message').fill('Add 4 or 5 cakes')
+  await sheet.getByRole('button', {name: 'Review message for Qumi'}).click()
+  await sheet.getByLabel('Customer message').fill('Add 4 cakes')
+  await sheet.getByLabel('Customer phone').fill('+919876543210')
+  const send = sheet.getByRole('button', {name: 'Send to Qumi inbox'})
+  await send.click()
+  await expect(sheet.getByText('Retry Qumi')).toBeVisible()
+  await send.click()
+  await expect(sheet.getByText(/Qumi inbox #11/)).toBeVisible()
+  expect(sent).toHaveLength(2)
+  expect(sent[0].transcript).toBe('Add 4 cakes')
+  expect(sent[0].recording_id).toBeTruthy()
+  expect(sent[1]).toEqual(sent[0])
+})

@@ -30,7 +30,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend import database, finance, orders, voice
+from backend import database, finance, orders, qumi_bridge, voice
 from backend.config import settings
 from backend.models import (
     Customer,
@@ -259,7 +259,7 @@ def transcribe_media_bytes(db: Session, shop: str, data: bytes, mime: str) -> st
     norm_mime = mime.split(";", 1)[0].strip().casefold()
     if norm_mime not in VOICE_TRANSCRIBE_MIMES or len(data) > 1048576:
         return None
-    if not settings.groq_api_key and not settings.gemini_api_key:
+    if not (settings.groq_api_key or settings.gemini_api_key or settings.wispr_flow_api_key):
         return None
     catalogue_names = list(db.scalars(select(Product.name).where(Product.workspace_id == shop)))
     try:
@@ -864,6 +864,26 @@ def list_whatsapp_events(
     return [serialize_event(row) for row in db.scalars(stmt.offset(offset).limit(limit))]
 
 
+@whatsapp_router.post("/events/{event_id}/qumi")
+def queue_qumi_voice(event_id: str, payload: qumi_bridge.ReviewedTranscript, db: Db, shop: orders.Shop):
+    event = db.scalar(
+        select(WhatsAppInboundEvent).where(
+            WhatsAppInboundEvent.workspace_id == shop, WhatsAppInboundEvent.id == event_id
+        )
+    )
+    if not event:
+        raise HTTPException(404, "WhatsApp event unavailable.")
+    original = {"audio": event.transcript_text, "text": event.raw_text}.get(event.message_type)
+    if not original or not event.sender_phone_normalized:
+        raise HTTPException(422, "Select text or a transcribed voice note with a known sender phone.")
+    return qumi_bridge.forward(
+        phone="+" + event.sender_phone_normalized,
+        source_id=f"whatsapp:{event.provider}:{sha256(shop.encode()).hexdigest()[:12]}:{event.external_message_id}",
+        transcript=payload.transcript,
+        received_date=datetime.fromisoformat(event.received_at_ist).date(),
+    )
+
+
 @whatsapp_router.post("/events/{event_id}/analyze")
 def analyze_whatsapp_event(event_id: str, db: Db, shop: orders.Shop):
     event = db.scalar(
@@ -903,6 +923,7 @@ def whatsapp_status(db: Db, shop: orders.Shop):
         by_provider[row.provider] = by_provider.get(row.provider, 0) + 1
         by_status[row.processing_status] = by_status.get(row.processing_status, 0) + 1
     return {
+        "qumi_voice_bridge": qumi_bridge.enabled(),
         "meta_configured": bool(
             settings.whatsapp_verify_token
             and settings.whatsapp_verify_token.get_secret_value().strip()

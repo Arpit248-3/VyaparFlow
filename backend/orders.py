@@ -4,7 +4,7 @@ from hashlib import sha256
 from secrets import token_urlsafe
 from time import time
 from typing import Annotated, Literal
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 from fastapi import (
     APIRouter,
@@ -16,12 +16,12 @@ from fastapi import (
     WebSocket,
     WebSocketDisconnect,
 )
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend import finance, voice, wispr
+from backend import finance, qumi_bridge, voice, wispr
 from backend.assistant import answer, promise_issues
 from backend.config import settings
 from backend.conversations import Conversation, interpret_turn
@@ -1104,6 +1104,27 @@ class Question(BaseModel):
 @router.get("/speech/status")
 def speech_status(shop: Shop):
     return voice.speech_status_payload()
+
+
+class ReviewedRecording(qumi_bridge.ReviewedTranscript):
+    phone: str = Field(min_length=7, max_length=32)
+    recording_id: UUID = Field(strict=False)
+    recorded_at: AwareDatetime = Field(strict=False)
+
+
+@router.get("/voice/qumi")
+def qumi_voice_status(shop: Shop):
+    return {"enabled": qumi_bridge.enabled()}
+
+
+@router.post("/voice/qumi")
+def queue_qumi_recording(payload: ReviewedRecording, shop: Shop):
+    return qumi_bridge.forward(
+        phone=payload.phone,
+        source_id=f"recording:{shop}:{payload.recording_id}",
+        transcript=payload.transcript,
+        received_date=payload.recorded_at.astimezone(IST).date(),
+    )
 
 
 voice_stream_router = APIRouter(prefix="/api")

@@ -4,6 +4,7 @@ import { request, type Draft } from './bakery'
 import { useText } from './language'
 
 type WhatsAppStatus = {
+  qumi_voice_bridge?: boolean
   meta_configured: boolean
   meta_access_token_configured: boolean
   waha_bridge_enabled: boolean
@@ -58,6 +59,7 @@ export function WhatsAppInbox({
   const [dragging, setDragging] = useState(false)
   const [notice, setNotice] = useState('')
   const [error, setError] = useState('')
+  const [voiceReview, setVoiceReview] = useState<{ id: string; transcript: string } | null>(null)
   const [copied, setCopied] = useState('')
   const [testCustomer, setTestCustomer] = useState('Meera (Local Dev Test)')
   const [testPhone, setTestPhone] = useState('919880012345')
@@ -114,6 +116,23 @@ export function WhatsAppInbox({
       await Promise.all([loadIntegration(), onRefresh()])
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Chat import failed.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  async function queueQumiVoice(id: string, transcript: string) {
+    setError('')
+    setNotice('')
+    setLoading(true)
+    try {
+      const result = await request<{ inbox_id: number; replayed: boolean }>(
+        `/integrations/whatsapp/events/${id}/qumi`, { transcript },
+      )
+      setVoiceReview(null)
+      setNotice(`Qumi inbox #${result.inbox_id} · Open Qumi to review and approve.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not send the transcript to Qumi.')
     } finally {
       setLoading(false)
     }
@@ -292,6 +311,17 @@ export function WhatsAppInbox({
             {ev.sender_phone_normalized ? `+${ev.sender_phone_normalized}` : (ev.sender_external_id ?? 'External sender')} · {ev.received_at_ist}
           </p>
           <blockquote>{ev.transcript_text || ev.raw_text}</blockquote>
+          {status?.qumi_voice_bridge && ev.sender_phone_normalized && ((ev.message_type === 'audio' && ev.transcript_text) || (ev.message_type === 'text' && ev.raw_text)) &&
+            (voiceReview?.id === ev.id ? <>
+              <label>Review message for Qumi
+                <textarea value={voiceReview.transcript} maxLength={1600} disabled={loading}
+                  onChange={event => setVoiceReview({ id: ev.id, transcript: event.target.value })} />
+              </label>
+              <button type="button" disabled={busy || loading || !voiceReview.transcript.trim()}
+                onClick={() => void queueQumiVoice(ev.id, voiceReview.transcript)}>Send reviewed message to Qumi</button>
+              <button type="button" className="quiet" disabled={loading} onClick={() => setVoiceReview(null)}>Back</button>
+            </> : <button type="button" className="quiet" disabled={busy || loading}
+              onClick={() => setVoiceReview({ id: ev.id, transcript: ev.transcript_text || ev.raw_text })}>{ev.message_type === 'audio' ? 'Review voice note for Qumi' : 'Review text for Qumi'}</button>)}
           <div className="flex gap-2">
             <button
               type="button"

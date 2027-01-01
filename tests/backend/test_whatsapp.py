@@ -124,6 +124,18 @@ def test_meta_webhook_challenge_and_hmac_verification(tmp_path, monkeypatch):
         assert by_id["wamid.bsuid1"]["sender_phone_normalized"] is None
         assert by_id["wamid.bsuid1"]["sender_external_id"] == "bsuid_user_77"
         assert by_id["wamid.bsuid1"]["sender_display_name"] == "Username Only Kavya"
+        captured = []
+        def queue(**data):
+            captured.append(data)
+            return {"inbox_id": 8, "replayed": False}
+
+        monkeypatch.setattr(whatsapp.qumi_bridge, "forward", queue)
+        text = by_id["wamid.msg1"]
+        shop.post(f"/api/integrations/whatsapp/events/{text['id']}/qumi",
+                  json={"transcript": text["raw_text"]}).raise_for_status()
+        assert captured[0]["source_id"].endswith(":wamid.msg1")
+        assert captured[0]["phone"] == "+919876543210"
+        assert captured[0]["transcript"] == text["raw_text"]
         # Orders remain empty until explicit owner approval
         assert shop.get("/api/bakery").json()["orders"] == []
 
@@ -204,6 +216,24 @@ def test_meta_audio_download_refresh_and_transcription(tmp_path, monkeypatch):
         assert ev["transcript_text"] == "3 brownies tomorrow 6 pm"
         assert ev["media_mime_type"] == "audio/ogg"
         assert ev["sender_phone_normalized"] == "919880011223"
+
+        from backend import qumi_bridge
+
+        reviewed = {}
+
+        def capture(**data):
+            reviewed.update(data)
+            return {"inbox_id": 42, "replayed": False}
+
+        monkeypatch.setattr(qumi_bridge, "forward", capture)
+        result = shop.post(
+            f"/api/integrations/whatsapp/events/{ev['id']}/qumi",
+            json={"transcript": "One fewer brownie, please."},
+        ).raise_for_status().json()
+        assert result["inbox_id"] == 42
+        assert reviewed["source_id"].endswith(":wamid.audio1")
+        assert reviewed["phone"] == "+919880011223"
+        assert reviewed["transcript"] == "One fewer brownie, please."
 
 
 def test_whatsapp_chat_export_txt_zip_dedup_and_zip_slip(tmp_path, monkeypatch):
