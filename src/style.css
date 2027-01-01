@@ -240,7 +240,12 @@ main:not(.with-sidebar) footer { max-width: 980px; margin-inline: auto; }
   header .mobile-menu-btn, header .language button, header .theme-button { padding: .4rem .45rem; min-width: 40px; }
   header .language-picker { width: 38px; }
 }
-.catalogue-sort select, .layout-switcher, .wa-copy-rows code { max-width: 100%; overflow-wrap: anywhere; }
+.catalogue-sort select, .layout-switcher, .wa-copy-rows code, .rzp-guide code, .review-sheet blockquote, .guardian-panel, .claim { max-width: 100%; overflow-wrap: anywhere; }
+.audit-filter-row { display: flex; flex-wrap: wrap; gap: .4rem; margin-block: .65rem; }
+.audit-table-wrap { overflow-x: auto; max-width: 100%; border: 1px solid var(--line); border-radius: var(--field); background: var(--panel); }
+.audit-table { width: 100%; border-collapse: collapse; font-size: .84rem; text-align: left; }
+.audit-table th, .audit-table td { padding: .5rem .65rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.audit-table th { background: var(--soft); color: var(--accent); font-weight: 700; }
 
 .sheet, .daily, .order-card, .reliability, .welcome, .panel {
   background: var(--paper); border-radius: var(--radius); border: 1px solid var(--line); box-shadow: var(--shadow); padding: var(--pad); min-width: 0;

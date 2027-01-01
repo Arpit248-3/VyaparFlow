@@ -58,12 +58,28 @@ export type GuardianFlag = {
   severity: 'block' | 'warn' | 'info'
   message: string
 }
+export type MatchedOrderSummary = {
+  id: string; customer: string; product: string; quantity: number; pickup: string; notes: string
+  total_paise: number; status: Order['status']; revision: number; items: Item[]
+  verified_paise: number; refunded_paise: number; outstanding_paise: number; refund_due_paise: number
+}
+export type AiDiagnostic = {
+  status: string; provider: string; detail: string
+}
 export type Draft = Details & {
   id: string; customer: string; source: string; mode: 'manual' | 'ai'; version: number; total_paise: number | null
   thread_id: string; intent: string; items: Item[]; question: string | null; duplicate: boolean
   clarification_required?: boolean; clarification_code?: string | null
   guardian_flags?: GuardianFlag[]
   reply_draft?: string | null
+  claim_amount_paise?: number | null
+  claim_candidates?: MatchedOrderSummary[]
+  matched_order?: MatchedOrderSummary | null
+  enquiry_kind?: string | null
+  multi_intent?: boolean
+  secondary_intents?: string[]
+  no_op?: boolean
+  ai_diagnostic?: AiDiagnostic | null
   target_id: string | null; base_revision: number | null
   capacity: { used: number; requested: number; current: number; limit: number; blocked: boolean } | null
   evidence: Record<string, { quote?: string; owner_edit?: boolean; revision?: number }>
