@@ -24,7 +24,12 @@ from sqlalchemy.orm import Session
 from backend import finance, qumi_bridge, qumi_drafts, voice, wispr
 from backend.assistant import answer, promise_issues
 from backend.config import settings
-from backend.conversations import Conversation, interpret_turn
+from backend.conversations import (
+    Conversation,
+    has_payment_claim_signal,
+    interpret_turn,
+    is_confirmation_enquiry,
+)
 from backend.database import session
 from backend.interpretation import IST, Details, get_last_diagnostic, interpret
 from backend.inventory import (
@@ -198,6 +203,7 @@ def preview(db: Session, proposal: Proposal, turn: Turn):
     from backend.guardian import evaluate_guardian
 
     items = turn.items
+    qumi = (turn.qumi_proposal or {}).get("proposal", turn.qumi_proposal)
     capacity = None
     if items and proposal.pickup:
         capacity = finance.capacity(db, proposal.workspace_id, proposal.pickup, items, turn.target_id)
@@ -227,8 +233,8 @@ def preview(db: Session, proposal: Proposal, turn: Turn):
         "version": proposal.version,
         "customer": proposal.customer,
         "source": proposal.source,
-        "qumi_proposal": turn.qumi_proposal,
-        "summary_en": turn.qumi_proposal["summary_en"] if turn.qumi_proposal else None,
+        "qumi_proposal": qumi,
+        "summary_en": qumi["summary_en"] if qumi else None,
         "sku": proposal.sku,
         "quantity": proposal.quantity,
         "pickup": proposal.pickup,
@@ -426,8 +432,8 @@ def prior_import(db: Session, shop: str, payload: Message):
     if row:
         proposal, turn = row
         if (
-            (isinstance(payload, QumiRequest) and payload.proposal is not None and
-             turn.qumi_proposal != qumi_drafts.validate_proposal(payload.proposal, qumi_catalog(db, shop)))
+            ((turn.qumi_proposal or {}).get("request_hash") !=
+             (qumi_drafts.request_digest(payload.proposal) if isinstance(payload, QumiRequest) else None))
             or proposal.source != payload.source
             or turn.language != payload.language
             or proposal.customer != payload.customer
@@ -458,6 +464,10 @@ class QumiRequest(Message):
 def qumi_message(payload: QumiRequest, db: Db, shop: Shop):
     if payload.review_as:
         raise HTTPException(422, "Use message review for payment claims and manual cancellations.")
+    if payload.proposal is None and (
+        is_confirmation_enquiry(payload.source) or has_payment_claim_signal(payload.source)
+    ):
+        return message(Message(**payload.model_dump(exclude={"proposal"})), db, shop)
     return message(payload, db, shop)
 
 
@@ -540,6 +550,10 @@ def message(
             turn.intent = "unclear"
             turn.qumi_proposal = qumi_drafts.clarification(turn.question, qumi_drafts.catalog(products, reference))
             values = {}
+        turn.qumi_proposal = {
+            "request_hash": qumi_drafts.request_digest(payload.proposal),
+            "proposal": turn.qumi_proposal,
+        }
         for field, value in values.items():
             setattr(proposal, field, value)
     db.add(turn)

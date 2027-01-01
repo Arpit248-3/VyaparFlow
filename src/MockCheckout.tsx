@@ -63,7 +63,7 @@ export function MockCheckout({ order, busy, run }: Props) {
       onCancel={event => { if (working) event.preventDefault() }}
       onClose={() => { if (ticket) run(() => Promise.resolve()) }}>
       <div>
-        <h2>Mock checkout</h2>
+        <h4>Mock checkout</h4>
         <p>Simulation only. No money moves.</p>
         {!ticket ? <>
           <label><input type="checkbox" checked={advance} disabled={working}

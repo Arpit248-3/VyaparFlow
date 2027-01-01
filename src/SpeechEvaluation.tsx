@@ -12,6 +12,7 @@ type Score = { provider: string; language: string; clips: number; transcribed: n
   median_ms: number | null; wer: number | null; metrics: Record<string, Metric | null> }
 
 export function SpeechEvaluation() {
+  const [expanded, setExpanded] = useState(false)
   const [scores, setScores] = useState<Score[]>([])
   useEffect(() => {
     let active = true
@@ -21,9 +22,9 @@ export function SpeechEvaluation() {
       }).catch(() => {})
     return () => { active = false }
   }, [])
-  return <details>
+  return <details onToggle={event => setExpanded(event.currentTarget.open)}>
     <summary>Multilingual voice evaluation</summary>
-    <div className="table-scroll">
+    {expanded && <div className="table-scroll">
       <table>
         <thead><tr><th>Priority</th><th>Language</th><th>Recording evidence</th></tr></thead>
         <tbody>
@@ -34,7 +35,7 @@ export function SpeechEvaluation() {
           }))}
         </tbody>
       </table>
-    </div>
+    </div>}
     {scores.map((row, index) => <section key={index}>
       <h4>{row.language} · {row.provider}</h4>
       <p>Median latency {row.median_ms == null ? 'pending' : row.median_ms + ' ms'} · Word error rate {row.wer == null ? 'pending' : (row.wer * 100).toFixed(1) + '%'}</p>

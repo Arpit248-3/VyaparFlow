@@ -57,7 +57,12 @@ def _mode_and_secrets() -> tuple[str, str | None, str, str | None]:
         raise HTTPException(500, "External checkout is disabled.")
     if settings.app_env == "production" and not root:
         raise HTTPException(503, "Mock signing is unavailable.")
-    return "LOCAL_SIMULATED_MOCK", None, LOCAL_SIMULATOR_KEY_SECRET, LOCAL_SIMULATOR_WEBHOOK_SECRET
+    return (
+        "LOCAL_SIMULATED_MOCK",
+        None,
+        LOCAL_SIMULATOR_KEY_SECRET,
+        LOCAL_SIMULATOR_WEBHOOK_SECRET,
+    )
 
 
 def sign_hmac_sha256(secret: str, payload: bytes) -> str:
@@ -253,7 +258,9 @@ def verify_checkout_payment(
     payload: VerifyCheckoutSignature, request: Request, db: Db, shop: Shop
 ):
     mode, _, checkout_secret, _ = _mode_and_secrets()
-    signed_message = f"{payload.razorpay_order_id}|{payload.razorpay_payment_id}".encode()
+    signed_message = (
+        f"{payload.razorpay_order_id}|{payload.razorpay_payment_id}".encode()
+    )
     expected = sign_hmac_sha256(checkout_secret, signed_message)
     if not hmac.compare_digest(expected, payload.razorpay_signature.casefold()):
         raise HTTPException(
@@ -283,7 +290,10 @@ def verify_checkout_payment(
     )
     if not row or row.provider != "LOCAL_SIMULATED_MOCK":
         raise HTTPException(404, "Mock order record unavailable in this bakery.")
-    if row.status == "verified" and row.razorpay_payment_id != payload.razorpay_payment_id:
+    if (
+        row.status == "verified"
+        and row.razorpay_payment_id != payload.razorpay_payment_id
+    ):
         raise HTTPException(409, "This Mock order has already been captured.")
 
     order = payment_order(db, shop, row.order_id)
@@ -353,7 +363,9 @@ def process_razorpay_webhook_bytes(
     )
     rzp_link_id = lnk_ent.get("id") if isinstance(lnk_ent.get("id"), str) else None
     entity_amount_paise = (
-        pay_ent.get("amount") or lnk_ent.get("amount_paid") or ord_ent.get("amount_paid")
+        pay_ent.get("amount")
+        or lnk_ent.get("amount_paid")
+        or ord_ent.get("amount_paid")
     )
 
     event_row = PaymentWebhookEvent(
@@ -372,7 +384,11 @@ def process_razorpay_webhook_bytes(
             db.flush()
     except IntegrityError:
         db.rollback()
-        return {"status": "duplicate_ignored", "event_id": event_id, "event": event_type}
+        return {
+            "status": "duplicate_ignored",
+            "event_id": event_id,
+            "event": event_type,
+        }
 
     target: Payment | None = None
     if rzp_payment_id:
@@ -423,7 +439,11 @@ def process_razorpay_webhook_bytes(
         incoming_status = "captured"
     elif event_type == "payment.authorized":
         incoming_status = "authorized"
-    elif event_type in ("payment.failed", "payment_link.cancelled", "payment_link.expired"):
+    elif event_type in (
+        "payment.failed",
+        "payment_link.cancelled",
+        "payment_link.expired",
+    ):
         incoming_status = "failed"
     else:
         event_row.processing_outcome = "ignored"
@@ -485,7 +505,11 @@ def process_razorpay_webhook_bytes(
     ):
         event_row.processing_outcome = "duplicate_state_ignored"
         db.commit()
-        return {"status": "duplicate_ignored", "event_id": event_id, "event": event_type}
+        return {
+            "status": "duplicate_ignored",
+            "event_id": event_id,
+            "event": event_type,
+        }
 
     order = payment_order(db, shop, target.order_id)
     if rzp_payment_id and not target.razorpay_payment_id:
@@ -517,7 +541,11 @@ def process_razorpay_webhook_bytes(
         event_row.processing_outcome = "failed"
 
     db.commit()
-    return {"status": event_row.processing_outcome, "event_id": event_id, "event": event_type}
+    return {
+        "status": event_row.processing_outcome,
+        "event_id": event_id,
+        "event": event_type,
+    }
 
 
 @mock_webhook_router.post("/webhook")
@@ -555,9 +583,7 @@ def issue_razorpay_refund(
         or payment.payment_status not in ("captured", "partially_refunded")
         or not payment.razorpay_payment_id
     ):
-        raise HTTPException(
-            409, "Only captured Mock payments can be refunded."
-        )
+        raise HTTPException(409, "Only captured Mock payments can be refunded.")
 
     order = payment_order(db, shop, payment.order_id)
     already_refunded = sum(
@@ -569,7 +595,9 @@ def issue_razorpay_refund(
         )
     )
     refundable_paise = payment.amount_paise - already_refunded
-    refund_paise = refundable_paise if payload.amount_paise is None else payload.amount_paise
+    refund_paise = (
+        refundable_paise if payload.amount_paise is None else payload.amount_paise
+    )
     if refund_paise <= 0 or refund_paise > refundable_paise:
         raise HTTPException(
             409,
@@ -615,9 +643,7 @@ def issue_razorpay_refund(
 def simulate_razorpay_gateway(payload: SimulatorTrigger, db: Db, shop: Shop):
     mode, _, checkout_secret, webhook_secret = _mode_and_secrets()
     if mode != "LOCAL_SIMULATED_MOCK" or not webhook_secret:
-        raise HTTPException(
-            403, "Simulator only runs in LOCAL_SIMULATED_MOCK mode."
-        )
+        raise HTTPException(403, "Simulator only runs in LOCAL_SIMULATED_MOCK mode.")
     row = db.scalar(
         select(Payment).where(
             Payment.workspace_id == shop,
@@ -641,7 +667,9 @@ def simulate_razorpay_gateway(payload: SimulatorTrigger, db: Db, shop: Shop):
             "razorpay_signature": sig,
         }
 
-    event_name = "payment.failed" if payload.outcome == "failure" else "payment.authorized"
+    event_name = (
+        "payment.failed" if payload.outcome == "failure" else "payment.authorized"
+    )
     webhook_body = json.dumps(
         {
             "entity": "event",
@@ -654,7 +682,9 @@ def simulate_razorpay_gateway(payload: SimulatorTrigger, db: Db, shop: Shop):
                         "amount": row.amount_paise,
                         "currency": "INR",
                         "vpa": payload.vpa,
-                        "status": "failed" if payload.outcome == "failure" else "authorized",
+                        "status": "failed"
+                        if payload.outcome == "failure"
+                        else "authorized",
                     }
                 }
             },
