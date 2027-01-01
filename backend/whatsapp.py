@@ -214,7 +214,7 @@ def match_or_create_customer(
         if clean_name and customer.name in (phone_normalized, external_id, "WhatsApp Customer"):
             customer.name = clean_name
 
-    # Reuse existing WhatsApp thread for this customer if present, else create one.
+    # Reuse existing WhatsApp thread only for this verified customer (never merge distinct identities sharing a display name).
     existing_thread_id = db.scalar(
         select(WhatsAppInboundEvent.linked_thread_id)
         .where(
@@ -226,10 +226,20 @@ def match_or_create_customer(
         .limit(1)
     )
     thread = db.get(Thread, existing_thread_id) if existing_thread_id else None
-    if thread is None:
-        thread = db.scalar(
+    if thread is None and not phone_normalized and not external_id:
+        candidate = db.scalar(
             select(Thread).where(Thread.workspace_id == shop, Thread.customer == customer.name).limit(1)
         )
+        if candidate is not None:
+            conflict = db.scalar(
+                select(WhatsAppInboundEvent.id).where(
+                    WhatsAppInboundEvent.workspace_id == shop,
+                    WhatsAppInboundEvent.linked_thread_id == candidate.id,
+                    WhatsAppInboundEvent.linked_customer_id != customer.id,
+                ).limit(1)
+            )
+            if conflict is None:
+                thread = candidate
     if thread is None:
         thread = Thread(id=str(uuid4()), workspace_id=shop, customer=customer.name[:80])
         db.add(thread)
@@ -321,6 +331,12 @@ def run_event_ai_extraction(db: Session, event_id: str) -> None:
     thread = db.get(Thread, event.linked_thread_id) if event.linked_thread_id else None
     customer_name = thread.customer if thread else event.sender_display_name[:80]
     import_key = f"wa:{event.provider}:{event.external_message_id}"[:80]
+    ref_dt = None
+    if event.received_at_ist:
+        try:
+            ref_dt = datetime.fromisoformat(event.received_at_ist)
+        except ValueError:
+            ref_dt = None
     preview = orders.message(
         orders.Message(
             customer=customer_name,
@@ -330,12 +346,14 @@ def run_event_ai_extraction(db: Session, event_id: str) -> None:
         ),
         db,
         event.workspace_id,
+        reference_override=ref_dt,
+        linked_customer_id=event.linked_customer_id,
     )
     event.linked_proposal_id = preview["id"]
     event.linked_thread_id = preview["thread_id"]
     event.processing_status = (
         "clarification_needed"
-        if preview.get("question") or preview.get("duplicate") or not preview.get("total_paise")
+        if preview.get("duplicate") or preview.get("clarification_required")
         else "proposal_ready"
     )
     db.commit()

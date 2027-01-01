@@ -57,7 +57,7 @@ def choices(words):
 WORD = r"\w\u0900-\u0dff\u200c\u200d"
 DATE = re.compile(
     rf"(?<![{WORD}-])(?:(?P<iso>[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})"
-    rf"|(?P<day>[0-9]{{1,2}})\s+(?P<month>{choices(MONTHS)})\s+(?P<year>[0-9]{{4}})"
+    rf"|(?P<day>[0-9]{{1,2}})(?:st|nd|rd|th)?\s+(?P<month>{choices(MONTHS)})(?:\s+(?P<year>[0-9]{{4}}))?"
     rf"|(?P<relative>{choices(RELATIVE)})|(?P<weekday>{choices(WEEKDAYS)}))(?![{WORD}-])", re.IGNORECASE,
 )
 DAYPART = choices(PERIODS)
@@ -143,7 +143,15 @@ def resolve_pickup(source: str, reference: datetime, notice_minutes: int = 0) ->
             if match["iso"]:
                 days.add(date.fromisoformat(match["iso"]))
             elif match["day"]:
-                days.add(date(int(match["year"]), MONTHS[match["month"].lower()], int(match["day"])))
+                month_num = MONTHS[match["month"].lower()]
+                day_num = int(match["day"])
+                if match["year"]:
+                    days.add(date(int(match["year"]), month_num, day_num))
+                else:
+                    inferred = date(now.year, month_num, day_num)
+                    if (now.date() - inferred).days > 180:
+                        inferred = date(now.year + 1, month_num, day_num)
+                    days.add(inferred)
             elif match["relative"]:
                 days.add(now.date() + timedelta(days=RELATIVE[match["relative"].lower()]))
         hours = {clock_time(match) for match in clocks}

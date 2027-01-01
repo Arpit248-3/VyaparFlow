@@ -1,20 +1,75 @@
 """Review rules shared by new messages and owner edits."""
 
+import re
 from datetime import UTC, datetime
 
 from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend import finance
 from backend.config import settings
 from backend.conversations import (
     AMBIGUOUS_COUNT,
     NEGATED_CANCELLATION,
     Conversation,
+    classify_enquiry_kind,
+    extract_claim_amount_paise,
+    has_modification_cue,
+    has_payment_claim_signal,
+    is_confirmation_enquiry,
+    is_separate_order_request,
     supported_line,
 )
-from backend.models import Order, Product, Proposal, Turn
-from backend.pickup import resolve_pickup
+from backend.languages import PRODUCTS, comparison_text
+from backend.models import Order, Product, Proposal, Turn, WhatsAppInboundEvent
+from backend.pickup import IST, resolve_pickup
+
+
+def get_draft_meta(turn: Turn) -> dict:
+    if isinstance(turn.receipt, dict) and isinstance(turn.receipt.get("_draft_meta"), dict):
+        return dict(turn.receipt["_draft_meta"])
+    return {}
+
+
+def set_draft_meta(proposal: Proposal, turn: Turn, **updates) -> dict:
+    if proposal.status != "draft":
+        return get_draft_meta(turn)
+    meta = get_draft_meta(turn)
+    for key, value in updates.items():
+        if value is not None or key in meta:
+            meta[key] = value
+    turn.receipt = {"_draft_meta": meta}
+    return meta
+
+
+def format_inr(paise: int) -> str:
+    rupees, rem = divmod(abs(paise), 100)
+    sign = "-" if paise < 0 else ""
+    if rem:
+        return f"{sign}₹{rupees:,}.{rem:02d}"
+    return f"{sign}₹{rupees:,}"
+
+
+def order_snapshot(db: Session, shop: str, order: Order, balances: dict | None = None) -> dict:
+    acct = (balances or finance.accounts(db, shop, [order]))[order.id]
+    items = frozen_items(db, order)
+    return {
+        "id": order.id,
+        "customer": order.customer,
+        "product": order.product,
+        "quantity": order.quantity,
+        "pickup": order.pickup,
+        "notes": order.notes,
+        "total_paise": order.total_paise,
+        "status": order.stage,
+        "revision": order.revision,
+        "items": items,
+        "verified_paise": acct["verified_paise"],
+        "refunded_paise": acct["refunded_paise"],
+        "outstanding_paise": acct["outstanding_paise"],
+        "refund_due_paise": acct["refund_due_paise"],
+    }
 
 
 def active_orders(db: Session, turn: Turn) -> list[Order]:
@@ -28,6 +83,190 @@ def active_orders(db: Session, turn: Turn) -> list[Order]:
                 Order.stage == "confirmed",
             )
         )
+    )
+
+
+def thread_orders(db: Session, turn: Turn) -> list[Order]:
+    return list(
+        db.scalars(
+            select(Order)
+            .join(Turn, Turn.proposal_id == Order.proposal_id)
+            .where(
+                Order.workspace_id == turn.workspace_id,
+                Turn.thread_id == turn.thread_id,
+                Order.stage != "cancelled",
+            )
+            .order_by(Order.pickup, Order.id)
+        )
+    )
+
+
+def order_corroborated_by_source(
+    order: Order, source: str, reference: datetime | None = None
+) -> bool:
+    text = comparison_text(source).casefold()
+    if order.id[:8].casefold() in text:
+        return True
+    score = 0
+    if order.notes and order.notes.strip() and order.notes.strip().casefold() in text:
+        score += 2
+    for item in order.items or [{"sku": "", "product": order.product, "quantity": order.quantity}]:
+        sku = (item.get("sku") or "").casefold()
+        pname = (item.get("product") or order.product).casefold()
+        if "1.5 kg" in pname and ("1.5 kg" in text or "1.5kg" in text or "dedh" in text) or "1 kg" in pname and ("1 kg" in text or "1kg" in text) and "1.5" not in text:
+            score += 2
+        elif any(tok in text for tok in pname.split() if len(tok) > 3) or sku and sku in PRODUCTS and re.search(PRODUCTS[sku], text, re.IGNORECASE):
+            score += 1
+    if order.pickup[:10] in text:
+        score += 2
+    elif reference is not None:
+        resolved = resolve_pickup(source, reference)
+        if resolved.value and resolved.value == order.pickup:
+            score += 2
+        elif resolved.value and resolved.value[:10] == order.pickup[:10]:
+            score += 1
+    hour_24 = int(order.pickup[11:13])
+    hour_12 = hour_24 % 12 or 12
+    if re.search(rf"\b{hour_12}\s*(?:baje|pm|am|बजे)\b", text, re.IGNORECASE):
+        score += 1
+    return score >= 2
+
+
+def find_context_orders(
+    db: Session,
+    shop: str,
+    turn: Turn,
+    customer_name: str,
+    source: str,
+    reference: datetime | None = None,
+    linked_customer_id: str | None = None,
+) -> tuple[list[Order], bool]:
+    """Resolve candidate non-cancelled orders using thread, verified customer ID, or corroborated details."""
+    in_thread = thread_orders(db, turn)
+    if in_thread:
+        return in_thread, True
+    if linked_customer_id:
+        customer_threads = list(
+            db.scalars(
+                select(WhatsAppInboundEvent.linked_thread_id)
+                .where(
+                    WhatsAppInboundEvent.workspace_id == shop,
+                    WhatsAppInboundEvent.linked_customer_id == linked_customer_id,
+                    WhatsAppInboundEvent.linked_thread_id.is_not(None),
+                )
+            )
+        )
+        if customer_threads:
+            cust_orders = list(
+                db.scalars(
+                    select(Order)
+                    .join(Turn, Turn.proposal_id == Order.proposal_id)
+                    .where(
+                        Order.workspace_id == shop,
+                        Turn.thread_id.in_(set(customer_threads)),
+                        Order.stage != "cancelled",
+                    )
+                    .order_by(Order.pickup, Order.id)
+                )
+            )
+            if cust_orders:
+                return cust_orders, True
+    workspace_named = list(
+        db.scalars(
+            select(Order)
+            .where(
+                Order.workspace_id == shop,
+                Order.customer == customer_name,
+                Order.stage != "cancelled",
+            )
+            .order_by(Order.pickup, Order.id)
+        )
+    )
+    corroborated = [
+        o for o in workspace_named if order_corroborated_by_source(o, source, reference)
+    ]
+    if corroborated:
+        return corroborated, True
+    return workspace_named, False
+
+
+def _filter_matching_orders(
+    orders_list: list[Order], source: str, reference: datetime | None = None
+) -> list[Order]:
+    if len(orders_list) <= 1:
+        return orders_list
+    matched = [o for o in orders_list if order_corroborated_by_source(o, source, reference)]
+    return matched if matched else orders_list
+
+
+def _same_hour_reference(source: str, baseline_pickup: str, reference: datetime | None) -> bool:
+    if not baseline_pickup or len(baseline_pickup) < 16:
+        return True
+    text = comparison_text(source)
+    resolved = resolve_pickup(source, reference or datetime.now(IST))
+    if resolved.value:
+        return resolved.value == baseline_pickup
+    if not resolved.specified:
+        return True
+    try:
+        base_dt = datetime.fromisoformat(baseline_pickup)
+    except ValueError:
+        return False
+    base_hour_12 = base_dt.hour % 12 or 12
+    mentions_same_hour = bool(
+        re.search(rf"\b{base_hour_12}(?::\d{{2}})?\s*(?:baje|pm|am|बजे)?\b", text, re.IGNORECASE)
+    )
+    return mentions_same_hour and resolved.status in ("ambiguous", "missing")
+
+
+def _build_enquiry_reply(
+    customer: str,
+    source: str,
+    products: dict[str, Product],
+    matched_snap: dict | None,
+    candidate_count: int,
+    enquiry_kind: str,
+) -> str:
+    if matched_snap:
+        stage_word = {
+            "confirmed": "confirmed",
+            "preparing": "currently being prepared",
+            "ready": "ready for pickup",
+            "fulfilled": "already fulfilled",
+        }.get(matched_snap["status"], matched_snap["status"])
+        items_str = (
+            ", ".join(f"{it['quantity']} × {it['product']}" for it in matched_snap["items"])
+            or f"{matched_snap['quantity']} × {matched_snap['product']}"
+        )
+        pickup_disp = matched_snap["pickup"].replace("T", " at ") + " IST"
+        note_part = f" (inscription: {matched_snap['notes']})" if matched_snap["notes"] else ""
+        total_str = format_inr(matched_snap["total_paise"])
+        due_str = format_inr(matched_snap["outstanding_paise"])
+        verified_str = format_inr(matched_snap["verified_paise"])
+        return (
+            f"Hi {matched_snap['customer']}, yes — your order for {items_str} "
+            f"on {pickup_disp}{note_part} is {stage_word}. "
+            f"Order total {total_str}, recorded receipts {verified_str}, balance due {due_str}."
+        )
+    if candidate_count > 1:
+        return (
+            f"Hi {customer}, you have {candidate_count} active orders. "
+            "Could you confirm which product and pickup date you are checking?"
+        )
+    if enquiry_kind == "price":
+        text = comparison_text(source).casefold()
+        for sku, prod in products.items():
+            pattern = PRODUCTS.get(sku, "")
+            if (
+                prod.name.casefold() in text
+                or sku.casefold() in text
+                or (pattern and re.search(pattern, text, re.IGNORECASE))
+            ):
+                return f"Hi {customer}, our {prod.name} is priced at {format_inr(prod.price_paise)}. Would you like to book it for pickup?"
+        return f"Hi {customer}, please let me know which bakery item you would like the price for from our menu."
+    return (
+        f"Hi {customer}, we could not find a matching confirmed order yet. "
+        "Please share your order product and pickup date so we can check."
     )
 
 
@@ -83,27 +322,168 @@ def apply_conversation(
     previous: tuple[Proposal, Turn] | None = None,
     reference: datetime | None = None,
     pending: tuple[Proposal, Turn] | None = None,
+    *,
+    trusted_orders: list[Order] | None = None,
+    trusted_corroborated: bool = True,
+    ai_used: bool = True,
 ) -> dict:
     """Build a proposed snapshot. Never mutate a confirmed order here."""
-    turn.intent = result.intent
-    if result.intent == "cancel" and NEGATED_CANCELLATION.search(proposal.source):
+    source = proposal.source
+    shop = proposal.workspace_id
+    all_candidates = trusted_orders if trusted_orders is not None else active
+    matched_candidates = _filter_matching_orders(all_candidates, source, reference)
+    mode_val = "ai" if ai_used else "manual"
+
+    if result.intent == "cancel" and NEGATED_CANCELLATION.search(source):
         turn.intent = "unclear"
         turn.question = "Please confirm whether the order should stay or change."
-        return {}
-    if result.intent not in ("change", "order"):
-        turn.question = {
-            "enquiry": "Would you like to place an order? Please confirm the item, quantity and pickup time.",
-            "cancel": "Which order do you want to cancel? Please confirm before we make any changes.",
-            "claim": "Which order is this payment for? Please share the payment reference.",
-            "unclear": "Could you confirm the item, quantity and exact pickup date and time?",
-        }[result.intent]
-        return {}
+        set_draft_meta(
+            proposal,
+            turn,
+            reply_draft=f"Hi {proposal.customer}, please confirm if we should keep your order as booked or make a change.",
+        )
+        return {"mode": mode_val} if ai_used else {}
+
+    # Detect Defect A pattern: confirmation query mis-tagged as `change` against saved baseline.
+    confirmation_hit = result.intent == "enquiry"
+    if (
+        result.intent == "change"
+        and is_confirmation_enquiry(source)
+        and not has_modification_cue(source)
+        and len(matched_candidates) == 1
+        and trusted_corroborated
+    ):
+        base_cand = matched_candidates[0]
+        base_skus = {it["sku"]: it["quantity"] for it in frozen_items(db, base_cand)}
+        lines_match = not result.lines or all(
+            line.operation == "set" and base_skus.get(line.sku) == (line.quantity or base_skus.get(line.sku))
+            for line in result.lines
+        )
+        notes_match = not result.notes or result.notes.strip() == (base_cand.notes or "").strip()
+        time_match = _same_hour_reference(source, base_cand.pickup, reference)
+        if lines_match and notes_match and time_match:
+            confirmation_hit = True
+
+    if confirmation_hit:
+        turn.intent = "enquiry"
+        kind = classify_enquiry_kind(source)
+        eligible = matched_candidates if trusted_corroborated else []
+        if len(eligible) == 1:
+            matched = eligible[0]
+            turn.target_id = matched.id
+            turn.base_revision = matched.revision
+            turn.question = None
+            snap = order_snapshot(db, shop, matched)
+            reply_text = _build_enquiry_reply(proposal.customer, source, products, snap, 1, kind)
+            set_draft_meta(
+                proposal,
+                turn,
+                enquiry_kind=kind,
+                matched_order=snap,
+                claim_candidates=[snap],
+                reply_draft=reply_text,
+            )
+            return {"mode": mode_val} if ai_used else {}
+        if len(eligible) > 1:
+            snaps = [order_snapshot(db, shop, o) for o in eligible]
+            turn.target_id = None
+            turn.base_revision = None
+            turn.question = "Multiple active orders match this conversation. Choose which order to confirm."
+            reply_text = _build_enquiry_reply(proposal.customer, source, products, None, len(snaps), kind)
+            set_draft_meta(
+                proposal,
+                turn,
+                enquiry_kind=kind,
+                claim_candidates=snaps,
+                reply_draft=reply_text,
+            )
+            return {"mode": mode_val} if ai_used else {}
+        # 0 verified matches (could be unlinked display-name-only candidates, price enquiry, or no order)
+        fallback_snaps = [order_snapshot(db, shop, o) for o in all_candidates]
+        reply_text = _build_enquiry_reply(proposal.customer, source, products, None, 0, kind)
+        if kind == "price":
+            # Price enquiry against catalogue still answers cleanly via grounded reply, non-bookable (`422`).
+            turn.question = None if any(
+                (p.name.casefold() in comparison_text(source).casefold()
+                 or (PRODUCTS.get(s) and re.search(PRODUCTS[s], comparison_text(source), re.IGNORECASE)))
+                for s, p in products.items()
+            ) else "Which product price would you like me to confirm?"
+        elif fallback_snaps:
+            turn.question = "Select the matching customer order to confirm details (not matched by name alone)."
+        else:
+            turn.question = "No matching confirmed order was found. Please confirm item, quantity and pickup time."
+        set_draft_meta(
+            proposal,
+            turn,
+            enquiry_kind=kind,
+            claim_candidates=fallback_snaps,
+            reply_draft=reply_text,
+        )
+        return {"mode": mode_val} if ai_used else {}
+
+    if result.intent == "claim":
+        turn.intent = "claim"
+        claim_paise = extract_claim_amount_paise(source)
+        # Prioritize non-cancelled orders in trusted scope with outstanding balance.
+        balances = finance.accounts(db, shop, all_candidates) if all_candidates else {}
+        snaps = [order_snapshot(db, shop, o, balances) for o in all_candidates]
+        unpaid = [s for s in snaps if s["outstanding_paise"] > 0]
+        eligible_claims = unpaid if unpaid else snaps
+        matched_snap = None
+        if trusted_corroborated and len(eligible_claims) == 1:
+            matched_snap = eligible_claims[0]
+            turn.target_id = matched_snap["id"]
+            turn.base_revision = matched_snap["revision"]
+            turn.question = None if claim_paise else "Enter the paid amount in rupees and the payment reference to record this claim."
+        elif len(eligible_claims) > 1:
+            turn.question = "Multiple eligible orders exist. Select which order this payment applies to and enter the reference."
+        elif not trusted_corroborated and snaps:
+            turn.question = "Select the matching order and verify the customer before recording this payment claim."
+        else:
+            turn.question = "Which order is this payment for? Please share the payment reference."
+        amt_label = format_inr(claim_paise) if claim_paise else "your payment"
+        reply_text = (
+            f"Hi {proposal.customer}, thank you — we have noted your payment claim for {amt_label}. "
+            "Once verified against our records, your order balance will be updated."
+        )
+        set_draft_meta(
+            proposal,
+            turn,
+            claim_amount_paise=claim_paise,
+            claim_candidates=eligible_claims or snaps,
+            matched_order=matched_snap,
+            reply_draft=reply_text,
+        )
+        return {"mode": mode_val} if ai_used else {}
+
+    if result.intent == "cancel":
+        turn.intent = "cancel"
+        turn.question = "Which order do you want to cancel? Please confirm before we make any changes."
+        eligible = [order_snapshot(db, shop, o) for o in all_candidates]
+        if trusted_corroborated and len(eligible) == 1:
+            turn.target_id = eligible[0]["id"]
+            turn.base_revision = eligible[0]["revision"]
+        set_draft_meta(
+            proposal,
+            turn,
+            claim_candidates=eligible,
+            matched_order=eligible[0] if trusted_corroborated and len(eligible) == 1 else None,
+            reply_draft=f"Hi {proposal.customer}, please confirm if you definitely want us to cancel your pickup order so we can review stock and any payment adjustments.",
+        )
+        return {"mode": mode_val} if ai_used else {}
+
+    if result.intent == "unclear":
+        turn.intent = "unclear"
+        turn.question = "Could you confirm the item, quantity and exact pickup date and time?"
+        return {"mode": mode_val} if ai_used else {}
+
+    turn.intent = result.intent
     if result.intent == "change" and len(active) != 1 and pending is None:
         turn.question = (
             "Which order should change? Please confirm the product and pickup date."
         )
-        return {}
-    if result.intent == "order" and active:
+        return {"mode": mode_val} if ai_used else {}
+    if result.intent == "order" and active and not is_separate_order_request(source):
         turn.duplicate = True
     target = active[0] if result.intent == "change" and pending is None else None
     baseline = target
@@ -137,6 +517,14 @@ def apply_conversation(
     names = {sku: product.name for sku, product in products.items()}
     existing_cake_sizes = {sku for sku in items if sku.startswith("cake-")}
     proposed_cake_sizes = {line.sku for line in result.lines if line.sku.startswith("cake-")}
+    if result.intent == "order" and proposed_cake_sizes:
+        weights_in_source = {
+            float(w)
+            for w in re.findall(r"(?<!\d)(\d+(?:\.\d+)?)\s*(?:kg|kilo)\b", comparison_text(source), re.IGNORECASE)
+        }
+        if len(weights_in_source) > len(proposed_cake_sizes):
+            turn.question = "Please confirm the exact cake weight (1 kg or 1.5 kg)."
+            return {}
     seen = set()
     for line in result.lines:
         if line.sku in seen or not supported_line(line, source, names):
@@ -183,17 +571,51 @@ def apply_conversation(
         pickup = baseline.pickup
     else:
         evidence.pop("pickup", None)
-    if result.notes and result.notes not in source:
+    if (
+        result.notes
+        and result.notes not in source
+        and not (baseline and result.notes.strip() == (baseline.notes or "").strip())
+    ):
         turn.question = "Please confirm the exact wording for the order."
         return {}
     notes = result.notes or (baseline.notes if baseline else "")
-    if result.notes:
+    if result.notes and result.notes in source:
         evidence["notes"] = {"message_id": proposal.id, "quote": result.notes}
     if baseline and not result.lines and not resolved.specified and not result.pickup and not result.notes:
         turn.question = "Which details should change?"
         return {}
     turn.items = list(items.values())
     turn.evidence = evidence
+    extra_claim = extract_claim_amount_paise(source) if has_payment_claim_signal(source) else None
+    no_op = bool(
+        target
+        and list(items.values()) == frozen_items(db, target)
+        and pickup == target.pickup
+        and (notes or "") == (target.notes or "")
+    )
+    if no_op:
+        turn.question = "No business details changed compared to the confirmed order; no new revision is needed."
+        snap = order_snapshot(db, shop, target)
+        set_draft_meta(
+            proposal,
+            turn,
+            no_op=True,
+            matched_order=snap,
+            reply_draft=_build_enquiry_reply(proposal.customer, source, products, snap, 1, "confirmation"),
+            **(
+                {"multi_intent": True, "secondary_intents": ["claim"], "claim_amount_paise": extra_claim}
+                if extra_claim
+                else {}
+            ),
+        )
+    elif extra_claim:
+        set_draft_meta(
+            proposal,
+            turn,
+            multi_intent=True,
+            secondary_intents=["claim"],
+            claim_amount_paise=extra_claim,
+        )
     if not pickup:
         turn.question = {
             "past": "That pickup time has passed. What future date and time works for you?",
@@ -208,7 +630,7 @@ def apply_conversation(
         "unit_paise": first["unit_paise"],
         "pickup": pickup,
         "notes": notes,
-        "mode": "ai",
+        "mode": mode_val,
     }
 
 

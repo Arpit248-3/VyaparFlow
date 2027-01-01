@@ -17,7 +17,7 @@ from backend.assistant import answer, promise_issues
 from backend.config import settings
 from backend.conversations import Conversation, interpret_turn
 from backend.database import session
-from backend.interpretation import IST, Details, interpret
+from backend.interpretation import IST, Details, get_last_diagnostic, interpret
 from backend.inventory import (
     impact,
     lock_workspace,
@@ -53,10 +53,13 @@ from backend.pickup import pickup_window, resolve_pickup
 from backend.review import (
     active_orders,
     apply_conversation,
+    find_context_orders,
     frozen_items,
+    get_draft_meta,
     pending_orders,
     quote,
     review_target,
+    set_draft_meta,
 )
 from backend.sample import EXTRA, seed_week
 from backend.voice import Audio, r5_status, transcribe
@@ -199,10 +202,16 @@ def preview(db: Session, proposal: Proposal, turn: Turn):
         else None
     )
     guardian_flags = evaluate_guardian(db, proposal, turn, stock_info, capacity, total)
-    unresolved_ambiguity = any(
-        f["code"] in ("AMBIGUOUS_QUANTITY", "AMBIGUOUS_DATETIME") for f in guardian_flags
-    ) and not (proposal.sku and proposal.quantity and proposal.pickup)
+    meta = get_draft_meta(turn)
+    unresolved_ambiguity = (
+        any(f["code"] in ("AMBIGUOUS_QUANTITY", "AMBIGUOUS_DATETIME") for f in guardian_flags)
+        and not (proposal.sku and proposal.quantity and proposal.pickup)
+        and turn.intent in ("order", "change", "unclear")
+    )
     clarification = bool(turn.question or turn.duplicate or unresolved_ambiguity)
+    reply_draft = meta.get("reply_draft")
+    if reply_draft is None and turn.question and turn.intent == "order":
+        reply_draft = CLARIFY.get(turn.language or language_hint(proposal.source))
     return {
         "id": proposal.id,
         "version": proposal.version,
@@ -221,16 +230,21 @@ def preview(db: Session, proposal: Proposal, turn: Turn):
         "clarification_required": clarification,
         "clarification_code": "CLARIFICATION_REQUIRED" if clarification else None,
         "guardian_flags": guardian_flags,
-        "reply_draft": (
-            CLARIFY.get(turn.language or language_hint(proposal.source))
-            if turn.question and turn.intent == "order" else None
-        ),
+        "reply_draft": reply_draft,
         "duplicate": turn.duplicate,
         "evidence": turn.evidence,
         "target_id": turn.target_id,
         "base_revision": turn.base_revision,
         "capacity": capacity,
         "stock": stock_info,
+        "claim_amount_paise": meta.get("claim_amount_paise"),
+        "claim_candidates": meta.get("claim_candidates") or [],
+        "matched_order": meta.get("matched_order"),
+        "enquiry_kind": meta.get("enquiry_kind"),
+        "multi_intent": bool(meta.get("multi_intent")),
+        "secondary_intents": meta.get("secondary_intents") or [],
+        "no_op": bool(meta.get("no_op")),
+        "ai_diagnostic": meta.get("ai_diagnostic"),
     }
 
 
@@ -415,7 +429,14 @@ def prior_import(db: Session, shop: str, payload: Message):
 
 
 @router.post("/messages", status_code=201)
-def message(payload: Message, db: Db, shop: Shop):
+def message(
+    payload: Message,
+    db: Db,
+    shop: Shop,
+    *,
+    reference_override: datetime | None = None,
+    linked_customer_id: str | None = None,
+):
     if payload.review_as and not payload.thread_id:
         raise HTTPException(422, "Choose a conversation for this request.")
     previous = prior_import(db, shop, payload)
@@ -432,7 +453,7 @@ def message(payload: Message, db: Db, shop: Shop):
             raise HTTPException(404, "Conversation unavailable")
     else:
         db.add(Thread(id=thread_id, customer=payload.customer, workspace_id=shop))
-    reference = finance.now()
+    reference = reference_override or finance.now()
     proposal = Proposal(
         id=str(uuid4()),
         workspace_id=shop,
@@ -456,13 +477,22 @@ def message(payload: Message, db: Db, shop: Shop):
     db.flush()
     db.add(turn)
     if payload.review_as:
+        trusted_orders, trusted_corroborated = find_context_orders(
+            db, shop, turn, payload.customer, payload.source, reference,
+            linked_customer_id=linked_customer_id,
+        )
         apply_conversation(
             db, proposal, turn,
             Conversation(
                 intent=payload.review_as, lines=[], pickup=None, time_quote=None, notes=None
             ),
             {}, [],
+            reference=reference,
+            trusted_orders=trusted_orders,
+            trusted_corroborated=trusted_corroborated,
+            ai_used=False,
         )
+        db.commit()
     try:
         db.commit()
     except IntegrityError:
@@ -495,13 +525,19 @@ def message(payload: Message, db: Db, shop: Shop):
         )
         active = active_orders(db, turn)
         pending = pending_orders(db, turn)
+        trusted_orders, trusted_corroborated = find_context_orders(
+            db, shop, turn, payload.customer, payload.source, reference,
+            linked_customer_id=linked_customer_id,
+        )
+        context_source = active if active else (trusted_orders if trusted_corroborated else [])
         context = [
             {
                 "items": frozen_items(db, order),
                 "pickup": order.pickup,
                 "notes": order.notes,
+                "status": order.stage,
             }
-            for order in active
+            for order in context_source
         ]
         if len(pending) == 1 and not active:
             prior, prior_turn = pending[0]
@@ -520,6 +556,9 @@ def message(payload: Message, db: Db, shop: Shop):
         result = interpret_turn(
             payload.source, catalogue, context, [item.source for item in earlier], reference, payload.language,
         )
+        diag = get_last_diagnostic()
+        if result is not None:
+            set_draft_meta(proposal, turn, ai_diagnostic=diag)
         if result and result.intent == "change" and active and pending:
             turn.intent = "unclear"
             turn.question = "Which order should change? This conversation has a confirmed order and a pending draft."
@@ -534,6 +573,7 @@ def message(payload: Message, db: Db, shop: Shop):
             else:
                 values = apply_conversation(
                     db, proposal, turn, result, products, [], reference=reference, pending=current[0],
+                    trusted_orders=trusted_orders, trusted_corroborated=trusted_corroborated, ai_used=True,
                 )
                 if values and not turn.question:
                     change(db, prior, prior_version, status="rejected")
@@ -555,22 +595,25 @@ def message(payload: Message, db: Db, shop: Shop):
             )
             values = apply_conversation(
                 db, proposal, turn, result, products, active, previous, reference,
+                trusted_orders=trusted_orders, trusted_corroborated=trusted_corroborated, ai_used=True,
             )
-            if turn.target_id and values and not turn.duplicate and not turn.question:
+            if turn.target_id and values and turn.intent in ("order", "change") and not turn.duplicate and not turn.question:
                 for old in earlier:
                     old_turn = db.get(Turn, old.id)
-                    if old.status == "draft" and old_turn.target_id == turn.target_id:
+                    if old.status == "draft" and old_turn.target_id == turn.target_id and old_turn.intent in ("order", "change"):
                         change(db, old, old.version, status="rejected")
                         old_turn.intent = "superseded"
                         old_turn.question = "Replaced by a newer request."
-        elif active:
-            turn.intent = "unclear"
-            turn.question = "Is this a new order or a change to an existing pickup?"
-        elif not pending:
-            resolved = resolve_pickup(payload.source, reference, settings.minimum_pickup_notice_minutes)
-            if resolved.value:
-                values = {"pickup": resolved.value}
-                turn.evidence = {"pickup": {"message_id": proposal.id, "quote": resolved.quote}}
+        else:
+            set_draft_meta(proposal, turn, ai_diagnostic=diag)
+            if active:
+                turn.intent = "unclear"
+                turn.question = "Is this a new order or a change to an existing pickup?"
+            elif not pending:
+                resolved = resolve_pickup(payload.source, reference, settings.minimum_pickup_notice_minutes)
+                if resolved.value:
+                    values = {"pickup": resolved.value}
+                    turn.evidence = {"pickup": {"message_id": proposal.id, "quote": resolved.quote}}
     else:
         # Preserve the original single-message API for existing clients.
         db.commit()
@@ -588,6 +631,8 @@ def message(payload: Message, db: Db, shop: Shop):
         change(db, proposal, 1, **values)
         db.commit()
         db.refresh(proposal)
+    elif isinstance(turn.receipt, dict):
+        db.commit()
     return preview(db, proposal, turn)
 
 
@@ -972,9 +1017,9 @@ def report_claim(order_id: str, payload: Claim, db: Db, shop: Shop):
     if payload.message_id:
         source = find_proposal(db, shop, payload.message_id)
         turn = db.get(Turn, source.id)
-        if (
-            turn.intent != "claim"
-            or turn.thread_id != db.get(Turn, order.proposal_id).thread_id
+        order_thread = db.get(Turn, order.proposal_id).thread_id
+        if turn.intent != "claim" or (
+            turn.thread_id != order_thread and turn.target_id != order.id
         ):
             raise HTTPException(422, "Choose a payment claim in this conversation.")
         change(db, source, source.version, status="approved")
