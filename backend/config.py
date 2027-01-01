@@ -16,13 +16,18 @@ class Settings(BaseSettings):
     gemini_model: str = Field("gemini-3.5-flash-lite", pattern=r"^[a-zA-Z0-9_.-]+$")
     groq_fallback_enabled: bool = False
     groq_api_key: SecretStr | None = None
-    speech_provider: Literal["auto", "whisper", "gemini"] = "auto"
+    speech_provider: Literal["auto", "whisper", "gemini", "wispr"] = "auto"
+    wispr_flow_api_key: SecretStr | None = None
+    wispr_speech_fallback: Literal["none", "whisper", "gemini"] = "none"
+    speech_evaluation_report: str | None = None
     whisper_model: Literal["whisper-large-v3-turbo", "whisper-large-v3"] = "whisper-large-v3-turbo"
     gemini_speech_fallback: bool = True
     groq_model: str = Field(
         "openai/gpt-oss-20b", pattern=r"^[a-zA-Z0-9_.-]+/[a-zA-Z0-9_.-]+$"
     )
     minimum_pickup_notice_minutes: int = Field(0, ge=0, le=43200)
+    qumi_voice_bridge: bool = False
+    qumi_port: int = Field(8765, ge=1, le=65535)
     whatsapp_verify_token: SecretStr | None = None
     whatsapp_app_secret: SecretStr | None = None
     whatsapp_access_token: SecretStr | None = None

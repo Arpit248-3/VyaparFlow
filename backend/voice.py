@@ -1,10 +1,12 @@
 """Explicit, bounded speech-to-text requests. No audio persistence or business writes."""
 
+import json
 import re
 from base64 import b64decode
 from binascii import Error
 from collections.abc import Sequence
 from io import BytesIO
+from pathlib import Path
 from typing import Literal
 from wave import Error as WaveError
 from wave import open as open_wav
@@ -12,14 +14,30 @@ from wave import open as open_wav
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from backend import wispr
 from backend.config import settings
-from backend.conversations import AMBIGUOUS_COUNT
 from backend.providers import InvalidOutput, Transient, Unavailable, post
+from backend.quantities import NUMERIC_FIELD, alternatives, normalize_numbers
 
 CORE_BAKERY_TERMS = (
-    "eggless", "kg", "half kg", "box", "cupcakes", "brownies",
-    "rupees", "INR", "advance", "UPI",
-    "aaj", "kal", "parso", "subah", "shaam", "raat", "baje", "do ya teen",
+    "eggless",
+    "kg",
+    "half kg",
+    "box",
+    "cupcakes",
+    "brownies",
+    "rupees",
+    "INR",
+    "advance",
+    "UPI",
+    "aaj",
+    "kal",
+    "parso",
+    "subah",
+    "shaam",
+    "raat",
+    "baje",
+    "do ya teen",
 )
 WHISPER_PROMPT_TOKEN_LIMIT = 224
 CURRENCY_CLAIM_RE = re.compile(
@@ -30,23 +48,14 @@ PICKUP_TIMING_RE = re.compile(
     r"\b(?:today|tomorrow|aaj|kal|parso|subah|dopahar|shaam|sham|raat|morning|afternoon|evening|night|baje|a\.?m\.?|p\.?m\.?)\b",
     re.IGNORECASE,
 )
-FUSED_QUANTITY_RE = re.compile(
-    r"\b(?:do\s*yatin[e]?|duolingo|ek\s*yado)\b",
-    re.IGNORECASE,
-)
-COUNT_OR_NAME_RE = re.compile(
-    r"\b(?:\d{1,3}|one|two|three|four|five|six|ek|do|teen|chaar|paanch|mera naam|my name)\b",
-    re.IGNORECASE,
-)
+LANGUAGE_PATTERN = r"^(?:auto|hinglish|[a-z]{2}(?:-[A-Z]{2})?)$"
 
 
 class Audio(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     audio: str = Field(min_length=1, max_length=1400000)
     mime: Literal["audio/wav", "audio/webm", "audio/ogg"]
-    language: Literal[
-        "auto", "hinglish", "en-IN", "hi-IN", "kn-IN", "ta-IN", "te-IN", "mr-IN", "bn-IN"
-    ] = "auto"
+    language: str = Field(default="auto", pattern=LANGUAGE_PATTERN, max_length=12)
 
 
 class Transcript(BaseModel):
@@ -56,15 +65,24 @@ class Transcript(BaseModel):
 
 class TranscriptWarning(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
-    kind: Literal["ambiguous_quantity", "currency_claim", "pickup_timing", "verify_fields"]
+    kind: Literal[
+        "ambiguous_quantity",
+        "currency_claim",
+        "pickup_timing",
+        "verify_fields",
+        "weight",
+    ]
     label: str
     matches: list[str] = Field(default_factory=list)
+    choices: list[int] = Field(default_factory=list)
 
 
 class TranscriptResult(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     transcript: str = Field(max_length=1600)
     warnings: list[TranscriptWarning] = Field(default_factory=list)
+    provider: Literal["whisper", "gemini", "wispr"] | None = None
+    detected_language: str | None = None
 
 
 def estimate_whisper_tokens(text: str) -> int:
@@ -100,17 +118,35 @@ def build_whisper_prompt(catalogue_names: Sequence[str] = ()) -> str:
 def inspect_transcript_guardrails(text: str) -> list[TranscriptWarning]:
     """Identify business-critical spans for owner visual check before applying."""
     warnings: list[TranscriptWarning] = []
-    ambiguous = [m.group(0).strip() for m in AMBIGUOUS_COUNT.finditer(text)]
-    ambiguous.extend(m.group(0).strip() for m in FUSED_QUANTITY_RE.finditer(text))
+    normalized, spans = normalize_numbers(text)
+    ambiguous = list(alternatives(text, normalized, spans))
     if ambiguous:
         warnings.append(
             TranscriptWarning(
                 kind="ambiguous_quantity",
                 label="Verify quantity choice — ambiguous or fused speech detected",
-                matches=list(dict.fromkeys(ambiguous)),
+                matches=[match.text for match in ambiguous],
+                choices=ambiguous[0].choices,
             )
         )
     currencies = [m.group(0).strip() for m in CURRENCY_CLAIM_RE.finditer(text)]
+    if not currencies and re.search(
+        r"rupees?|rupaye|रुपये|रुपए|₹|রুপি|advance|UPI", text, re.IGNORECASE
+    ):
+        currencies = ["Payment amount"]
+    weights = re.findall(
+        r"(?:[0-9]+(?:[.,][0-9]+)?|one|half|dedh|ek|डेढ़|डेढ़|एक)\s*(?:kg|kilo(?:gram)?|किलो)\b",
+        text,
+        re.IGNORECASE,
+    )
+    if weights or re.search(r"ಕಿಲೋ|கிலோ|కిలో|கெஜி|కేజీ|কেজি|ಕೆಜಿ", text):
+        warnings.append(
+            TranscriptWarning(
+                kind="weight",
+                label="Verify the spoken cake weight and variant",
+                matches=weights,
+            )
+        )
     if currencies:
         warnings.append(
             TranscriptWarning(
@@ -128,12 +164,16 @@ def inspect_transcript_guardrails(text: str) -> list[TranscriptWarning]:
                 matches=list(dict.fromkeys(timings)),
             )
         )
-    fields = [m.group(0).strip() for m in COUNT_OR_NAME_RE.finditer(text)]
+    fields = [text[spans[m.start()][0]:spans[m.end()-1][1]] for m in NUMERIC_FIELD.finditer(normalized)]
+    label = "Check spoken counts and customer name before submitting"
+    if len(fields) > 1:
+        label = "Multiple numbers detected. Confirm each quantity, amount and time before approval."
+    fields.extend(re.findall(r"\b(?:mera naam|my name)\b", text, re.IGNORECASE))
     if fields:
         warnings.append(
             TranscriptWarning(
                 kind="verify_fields",
-                label="Check spoken counts and customer name before submitting",
+                label=label,
                 matches=list(dict.fromkeys(fields[:6])),
             )
         )
@@ -147,7 +187,7 @@ def r5_status() -> list[dict[str, str]]:
             "key": "voice_provider_integration",
             "label": "Voice provider integration",
             "status": "VERIFIED",
-            "detail": "Groq Whisper primary with Gemini fallback for eligible failures.",
+            "detail": "Groq Whisper and Gemini were checked in earlier runs. Wispr Flow has a configurable adapter and is pending a live comparison.",
         },
         {
             "key": "english_synthetic_transcription",
@@ -198,7 +238,9 @@ def transcribe(payload: Audio, catalogue_names: Sequence[str] = ()) -> Transcrip
         or not data.startswith(headers[payload.mime])
     ):
         raise HTTPException(422, "Choose a short supported recording.")
-    if not settings.gemini_api_key and not settings.groq_api_key:
+    if not (
+        settings.groq_api_key or settings.gemini_api_key or settings.wispr_flow_api_key
+    ):
         raise HTTPException(503, "Speech service unavailable. Enter text instead.")
     if payload.mime == "audio/wav":
         try:
@@ -206,33 +248,151 @@ def transcribe(payload: Audio, catalogue_names: Sequence[str] = ()) -> Transcrip
                 frames = clip.getnframes()
                 if not frames or frames > clip.getframerate() * 15:
                     raise ValueError
-                if len(clip.readframes(frames)) != frames * clip.getnchannels() * clip.getsampwidth():
+                if (
+                    len(clip.readframes(frames))
+                    != frames * clip.getnchannels() * clip.getsampwidth()
+                ):
                     raise ValueError
         except (WaveError, EOFError, ValueError):
             raise HTTPException(422, "Choose a short supported recording.") from None
+    primary = selected_provider()
+    fallback = (
+        settings.wispr_speech_fallback
+        if primary == "wispr"
+        else "gemini"
+        if primary == "whisper" and settings.gemini_speech_fallback
+        else "none"
+    )
     try:
-        if settings.speech_provider == "gemini" or (
-            settings.speech_provider == "auto" and not settings.groq_api_key
-        ):
-            transcript = gemini(payload)
-        else:
-            try:
-                transcript = whisper(payload, data, catalogue_names)
-            except (Transient, Unavailable):
-                if not settings.gemini_speech_fallback:
-                    raise
-                transcript = gemini(payload)
-    except (InvalidOutput, Unavailable, Transient, KeyError, IndexError, TypeError, ValidationError):
-        raise HTTPException(503, "Speech service unavailable. Enter text instead.") from None
-    if not transcript.transcript:
-        raise HTTPException(422, "No speech detected. Try again or enter text.")
-    return TranscriptResult(
-        transcript=transcript.transcript,
-        warnings=inspect_transcript_guardrails(transcript.transcript),
+        try:
+            return transcribe_with(primary, payload, data, catalogue_names)
+        except (Unavailable, Transient):
+            if fallback == "none":
+                raise
+            return transcribe_with(fallback, payload, data, catalogue_names)
+    except (
+        InvalidOutput,
+        Unavailable,
+        Transient,
+        KeyError,
+        IndexError,
+        TypeError,
+        ValidationError,
+    ):
+        raise HTTPException(
+            503, "Speech service unavailable. Enter text instead."
+        ) from None
+
+
+def valid_hint(language):
+    return len(language) <= 12 and re.fullmatch(LANGUAGE_PATTERN, language) is not None
+
+
+def provider_label():
+    provider = selected_provider()
+    keys = {
+        "wispr": settings.wispr_flow_api_key,
+        "whisper": settings.groq_api_key,
+        "gemini": settings.gemini_api_key,
+    }
+    return (
+        {"wispr": "Wispr Flow", "whisper": "Whisper", "gemini": "Gemini"}[provider]
+        if keys[provider]
+        else None
     )
 
 
-def whisper(payload: Audio, data: bytes, catalogue_names: Sequence[str] = ()) -> Transcript:
+def streaming_enabled():
+    return (
+        settings.app_env != "production"
+        and selected_provider() == "wispr"
+        and bool(settings.wispr_flow_api_key)
+    )
+
+
+def speech_status_payload():
+    comparison = None
+    if settings.speech_evaluation_report:
+        try:
+            path = Path(settings.speech_evaluation_report)
+            if path.stat().st_size <= 256_000:
+                report = json.loads(path.read_text(encoding="utf-8"))
+                if isinstance(report, dict) and isinstance(report.get("results"), list):
+                    comparison = {
+                        "results": [
+                            {
+                                key: row[key]
+                                for key in (
+                                    "provider",
+                                    "language",
+                                    "clips",
+                                    "transcribed",
+                                    "wer",
+                                    "median_ms",
+                                    "metrics",
+                                )
+                            }
+                            for row in report["results"]
+                            if isinstance(row, dict)
+                        ]
+                    }
+        except (OSError, ValueError, KeyError):
+            pass
+    return {
+        "items": r5_status(),
+        "provider": provider_label(),
+        "streaming": streaming_enabled(),
+        "comparison": comparison,
+    }
+
+
+def selected_provider():
+    if settings.speech_provider != "auto":
+        return settings.speech_provider
+    return "whisper" if settings.groq_api_key else "gemini"
+
+
+def wispr_result(body):
+    transcript = Transcript.model_validate({"transcript": body.get("text")})
+    detected = body.get("detected_language")
+    return TranscriptResult(
+        transcript=transcript.transcript,
+        warnings=inspect_transcript_guardrails(transcript.transcript),
+        provider="wispr",
+        detected_language=detected if isinstance(detected, str) else None,
+    )
+
+
+def dictionary_terms(catalogue_names):
+    return build_whisper_prompt(catalogue_names).split(", ")
+
+
+def transcribe_with(provider, payload, data, catalogue_names):
+    if provider == "wispr":
+        result = wispr_result(
+            wispr.transcribe(
+                data, payload.mime, payload.language, dictionary_terms(catalogue_names)
+            )
+        )
+    else:
+        transcript = (
+            gemini(payload)
+            if provider == "gemini"
+            else whisper(payload, data, catalogue_names)
+        )
+        result = TranscriptResult(
+            transcript=transcript.transcript,
+            warnings=inspect_transcript_guardrails(transcript.transcript),
+            provider=provider,
+        )
+    if not result.transcript:
+        raise HTTPException(422, "No speech detected. Try again or enter text.")
+    return result
+
+
+def whisper(
+    payload: Audio, data: bytes, catalogue_names: Sequence[str] = ()
+) -> Transcript:
     key = settings.groq_api_key
     if not key or not key.get_secret_value().strip():
         raise Unavailable

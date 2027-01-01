@@ -60,14 +60,30 @@ DATE = re.compile(
     rf"|(?P<day>[0-9]{{1,2}})\s+(?P<month>{choices(MONTHS)})\s+(?P<year>[0-9]{{4}})"
     rf"|(?P<relative>{choices(RELATIVE)})|(?P<weekday>{choices(WEEKDAYS)}))(?![{WORD}-])", re.IGNORECASE,
 )
+SPOKEN_HOURS = {
+    word: hour for hour, words in enumerate((
+        "one|ek|एक|ಒಂದು|ஒரு|ఒక|এক",
+        "two|do|दो|ಎರಡು|இரண்டு|రెండు|দুই|दोन",
+        "three|teen|तीन|ಮೂರು|மூன்று|మూడు|তিন",
+        "four|chaar|चार|ನಾಲ್ಕು|நான்கு|నాలుగు|চার",
+        "five|paanch|panch|पाँच|पांच|ಐದು|ஐந்து|ఐదు|পাঁচ|पाच",
+        "six|chhe|छह|ಆರು|ஆறு|ఆరు|ছয়|सहा",
+        "seven|saat|सात|ಏಳು|ஏழு|ఏడు|সাত",
+        "eight|aath|आठ|ಎಂಟು|எட்டு|ఎనిమిది|আট",
+        "nine|nau|नौ|ಒಂಬತ್ತು|ஒன்பது|తొమ్మిది|নয়",
+        "ten|das|दस|ಹತ್ತು|பத்து|పది|দশ",
+        "eleven|gyaarah|ग्यारह",
+        "twelve|baarah|बारह",
+    ), 1) for word in words.split("|")
+}
 DAYPART = choices(PERIODS)
 TIME = re.compile(
     rf"(?<![\w.:/+-])(?:(?P<special>noon|midnight|मध्यरात्रि)(?!\w)|"
     rf"(?:(?P<before>{DAYPART})[ \t]+(?:at[ \t]+)?|(?P<at>at)[ \t]+)?"
-    r"(?P<hour>[0-9]{1,2})(?::(?P<minute>[0-9]+))?"
+    rf"(?P<hour>[0-9]{{1,2}}|{choices(SPOKEN_HOURS)})(?::(?P<minute>[0-9]+))?"
     r"(?:[ \t]*(?P<meridiem>[ap]\.?m\.?)(?!\w))?"
     r"(?:[ \t]*(?P<marker>baje|बजे|ಗಂಟೆಗೆ|மணிக்கு|గంటలకు|वाजता|টায়|টায়|gantege|manikku|gantalaku)(?!\w))?"
-    rf"(?:[ \t]+(?:in the[ \t]+)?(?P<after>{DAYPART}))?(?!(?:[\w:/+-]|\.[0-9])))", re.IGNORECASE,
+    rf"(?:[ \t]+(?:in the[ \t]+)?(?P<after>{DAYPART}))?(?!(?:[{WORD}:/+-]|\.[0-9])))", re.IGNORECASE,
 )
 
 
@@ -95,7 +111,7 @@ def clock_time(match: re.Match) -> time | None:
     if special := match["special"]:
         return time(12 if special.lower() == "noon" else 0)
     raw_hour = match["hour"]
-    hour = int(raw_hour)
+    hour = int(raw_hour) if raw_hour.isascii() and raw_hour.isdigit() else SPOKEN_HOURS[raw_hour.lower()]
     minute = int(match["minute"] or 0)
     if hour > 23 or minute > 59 or (match["minute"] and len(match["minute"]) != 2):
         raise ValueError("Invalid clock time")

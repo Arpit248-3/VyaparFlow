@@ -31,9 +31,9 @@ from backend.models import (
     Workspace,
     WorkspaceChannel,
 )
-from backend.orders import router
+from backend.orders import router, voice_stream_router
 from backend.razorpay_service import razorpay_router, razorpay_webhook_router
-from backend.voice import r5_status
+from backend.voice import speech_status_payload
 from backend.whatsapp import whatsapp_router, whatsapp_webhook_router
 
 logger = logging.getLogger("uvicorn.error")
@@ -46,6 +46,7 @@ app = FastAPI(
 
 
 app.include_router(router)
+app.include_router(voice_stream_router)
 app.include_router(catalogue_crm_router)
 app.include_router(whatsapp_router)
 app.include_router(whatsapp_webhook_router)
@@ -136,7 +137,7 @@ def health():
 
 @app.get("/api/speech/status")
 def public_speech_status():
-    return {"items": r5_status()}
+    return speech_status_payload()
 
 
 @app.get("/api/ready")

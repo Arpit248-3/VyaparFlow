@@ -6,13 +6,22 @@ from time import time
 from typing import Annotated, Literal
 from uuid import uuid4
 
-from fastapi import APIRouter, Cookie, Depends, HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from fastapi import (
+    APIRouter,
+    Cookie,
+    Depends,
+    HTTPException,
+    Request,
+    Response,
+    WebSocket,
+    WebSocketDisconnect,
+)
+from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend import finance
+from backend import finance, voice, wispr
 from backend.assistant import answer, promise_issues
 from backend.config import settings
 from backend.conversations import Conversation, interpret_turn
@@ -50,6 +59,7 @@ from backend.models import (
     WorkspaceChannel,
 )
 from backend.pickup import pickup_window, resolve_pickup
+from backend.providers import InvalidOutput, Unavailable
 from backend.review import (
     active_orders,
     apply_conversation,
@@ -290,8 +300,7 @@ def bakery(db: Db, shop: Shop):
         "stock": stock_snapshot,
         "pickup_limit": finance.PICKUP_LIMIT,
         "pickup_load": pickup_load,
-        "speech_provider": "Whisper" if settings.speech_provider != "gemini" and settings.groq_api_key
-        else "Gemini" if settings.gemini_api_key else None,
+        "speech_provider": voice.provider_label(),
         "speech_status": r5_status(),
         "minimum_notice": settings.minimum_pickup_notice_minutes,
         "history": history(db, shop),
@@ -1094,7 +1103,45 @@ class Question(BaseModel):
 
 @router.get("/speech/status")
 def speech_status(shop: Shop):
-    return {"items": r5_status()}
+    return voice.speech_status_payload()
+
+
+voice_stream_router = APIRouter(prefix="/api")
+
+
+@voice_stream_router.websocket("/voice/stream")
+async def voice_stream(socket: WebSocket, db: Db):
+    origin = socket.headers.get("origin")
+    if origin not in {f"http://{socket.headers.get('host')}", f"https://{socket.headers.get('host')}"}:
+        await socket.close(code=1008)
+        return
+    if not voice.streaming_enabled():
+        await socket.close(code=1008)
+        return
+    language = socket.query_params.get("language", "auto")
+    token = socket.cookies.get("vf_session")
+    if not token or not voice.valid_hint(language):
+        await socket.close(code=1008)
+        return
+    owner_session = db.get(OwnerSession, sha256(token.encode()).hexdigest())
+    if not owner_session or owner_session.expires_at <= time():
+        await socket.close(code=1008)
+        return
+    names = list(db.scalars(select(Product.name).where(Product.workspace_id == owner_session.workspace_id)))
+    db.close()
+    await socket.accept()
+    try:
+        await wispr.relay(socket, language, voice.dictionary_terms(names), voice.wispr_result)
+    except WebSocketDisconnect:
+        return
+    except (Unavailable, InvalidOutput, ValidationError):
+        await socket.send_json({"type": "error", "message": "Wispr Flow streaming ended. Retry or enter text."})
+    await socket.close()
+
+
+@router.post("/voice/check")
+def check_transcript(payload: voice.Transcript, shop: Shop):
+    return voice.inspect_transcript_guardrails(payload.transcript)
 
 
 @router.post("/voice/transcribe")

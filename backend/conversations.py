@@ -10,6 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from backend.interpretation import generate, with_provider
 from backend.languages import COUNTS, PRODUCTS, Language, comparison_text, language_hint
 from backend.pickup import DATE, IST, TIME, business_clock, resolve_pickup
+from backend.quantities import AMBIGUOUS_COUNT
 
 
 class LineChange(BaseModel):
@@ -69,7 +70,7 @@ def interpret_turn(
 ALIASES = {
     "cupcake": r"cup\s*cakes?|कप\s*केक",
     "brownie": r"brownies?|ब्राउनी",
-    "cake-1": r"(?<![\d.])1\s*(?:kg|kilo|किलो)",
+    "cake-1": r"(?<![\d.])(?:1|one|ek|एक|ಒಂದು|ஒரு|ఒక|এক)\s*(?:kg|kilo|किलो|ಕೆಜಿ|கெஜி|கிலோ|కేజీ|కిలో|কেজি)",
     "cake-15": r"1\.5\s*(?:kg|kilo|किलो)|डेढ़\s*किलो|dedh\s*kilo",
 }
 QUANTITIES = {
@@ -86,19 +87,14 @@ QUANTITIES = {
 }
 
 COUNT = r"(?:\d{1,3}|" + "|".join([*QUANTITIES.values(), *COUNTS.values()]) + ")"
-AMBIGUOUS_COUNT = re.compile(
-    rf"(?<!\w){COUNT}\s*(?:or|ya|या|–|to|अथवा|ಅಥವಾ|அல்லது|లేదా|বা|أو)\s*{COUNT}(?!\w)"
-    r"|(?<!\w)(?:do|दो)\s*(?:ya|या|[-–])\s*(?:t[iy]+n[e]?|teen|तीन)(?!\w)"
-    r"|(?<!\w)(?:ek|एक)\s*(?:ya|या|[-–])\s*(?:do|दो)(?!\w)"
-    r"|(?<![\d.])\d{1,3}\s*[-/]\s*\d{1,3}(?![\d.-])(?=\s*(?:cupcakes?|brownies?|cakes?|cookies?|breads?|boxes?|box|kg|kilo|pieces?))",
-    re.IGNORECASE,
-)
 NEGATED_CANCELLATION = re.compile(
     r"\b(?:do not|don['’]t|never)\s+cancel\b|\bcancel\s+(?:mat|मत)", re.IGNORECASE
 )
 
 
 def supported_line(line: LineChange, source: str, catalogue: dict[str, str]) -> bool:
+    if AMBIGUOUS_COUNT.search(source):
+        return False
     if line.sku not in catalogue or line.quote not in source or not line.quote.strip():
         return False
     label = re.escape(catalogue[line.sku])

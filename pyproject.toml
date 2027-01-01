@@ -11,6 +11,9 @@ dependencies = [
     "psycopg[binary]>=3.3,<4",
     "httpx>=0.28,<1",
     "tzdata>=2025.2",
+    "websockets>=15,<17",
+    "jsonschema>=4.23,<5",
+    "indic-numtowords>=1.1,<2",
 ]
 
 [dependency-groups]
