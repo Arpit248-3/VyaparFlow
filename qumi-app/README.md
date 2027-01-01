@@ -10,6 +10,14 @@ The initial catalogue, stock levels and recipes are examples. To set up your sho
 
 **Read message** matches catalogue items, quantities and pickup dates in pasted text. Check the editable draft before booking. You can also enter dishes directly. Qumi stores confirmed orders and their notes, identity and retry metadata.
 
+## Owner review and order changes
+
+Open **Messages for review → Refresh** to review a WhatsApp or voice suggestion. Select the action and customer order, correct the draft, review availability and press **Done**. For manual changes, enter the phone and choose **Find orders by phone**. The original sender identity comes from the channel. An order stays editable until the first production task is recorded complete.
+
+A quantity increase books the extra units at today's menu price, recipe and workload. Existing units keep their agreed terms. Reductions remove the newest units first. The desk shows each batch during review and recomputes the amount to collect or refund.
+
+[Extraction prompt and JSON](docs/ai-handoff.md) · [Owner API and errors](docs/owner-api.md)
+
 ## How a booking works
 
 1. The owner enters Mira’s number. The server normalizes it to E.164, assuming India for local numbers. It uses a shop-secret HMAC-SHA256 of the normalized number as `customers.id`. The same number with different spacing identifies Mira. A second Mira with another number receives another ID. A shared phone identifies one customer. Names remain display values. The desk displays a short reference and uses the complete ID internally.
@@ -42,7 +50,7 @@ Use **Finishing slots** on a selected date for non-overlapping whole-hour window
 
 ## Recording payments and refunds
 
-**Orders** records money already exchanged. Qumi never transfers funds. Record a refund before any production work is marked complete. Cancelling an order releases its holds and leaves payment records intact. Record any actual refund separately. The order shows captured, pending and refunded amounts. The outstanding net balance is the order total less captures plus processed refunds, or zero for cancellations. The payment cap uses gross captures plus pending amounts, so refunds do not reopen the cap.
+**Orders** records money already exchanged. Qumi never transfers funds. Record a refund before any production work is marked complete. Cancelling an order releases its holds and leaves payment records intact. Record any actual refund separately. The order shows captured, pending and refunded amounts. The outstanding net balance is the order total less captures plus processed refunds, or zero for cancellations. The payment cap includes gross captures and pending payments. For amended orders, processed refunds reduce this amount so a later increase can be collected. The desk shows a separate refund due when the customer has overpaid.
 
 - `POST /api/orders/{order_id}/payments` accepts a unique `request_key`, positive integer `amount_paise`, optional `provider`, `provider_txn_ref` and `status`. Manual entries default to captured and other providers default to pending.
 - `POST /api/payments/{payment_id}/refunds` accepts a fresh key, amount, `reason`, optional `provider_refund_ref` and `status`. Manual refunds default to processed. Provider refunds default to pending. Retry the same operation with its original key.
@@ -72,8 +80,10 @@ The default SQLite database is `data/qumi.db`. The identity secret is `data/iden
 | `weekly_capacity` | Overrides for the Monday–Sunday workload limit |
 | `prep_rules` | Booking notice, advance prep window, lag, prep workload and ingredient amounts assigned to prep |
 | `production_work` | Exact production dates, workload, ingredient quantities and completion per order stage |
-| `orders` | Customer, pickup date, status, notes, retry keys and repeat linkage |
-| `order_lines` | Frozen dish names, prices, quantities and time costs |
+| `orders` | Customer, pickup date, status, revision, notes, retry keys and repeat linkage |
+| `inbox_messages` | Pending suggestions, phone-derived customer ID, message digest and reviewed order link |
+| `order_changes` | Previous order views, revisions and amendment retry keys |
+| `order_lines` | Booked batches with quantity, unit price, recipe and time costs |
 | `reservations` | Frozen order-wide ingredient totals. Incomplete production work carries the live holds |
 | `stock_movements` | Manual adjustments, received quantities and ingredients consumed on preparation |
 | `payments` | Attempts, integer amounts, request keys and provider references per order |
@@ -83,6 +93,6 @@ The default SQLite database is `data/qumi.db`. The identity secret is `data/iden
 | `stock_delivery_lines` | Expected and actual base units per ingredient |
 | `capacity_slots` | Optional finishing windows linked from production work |
 
-Startup adds missing columns and tables. Existing work stays intact. Only orders without production work are backfilled on the pickup date. Existing recipes stay finish-only until the owner assigns prep work. Prep is scheduled as one batch per dish line and finishing stays on the pickup date. The booking window and lag are measured in local calendar days. The weekly limit tracks the week in which the work is scheduled.
+Startup adds missing columns and tables. Existing work stays intact. Only orders without production work are backfilled on the pickup date. Existing recipes stay finish-only until the owner assigns prep work. Prep is scheduled per booked batch and finishing stays on the pickup date. The booking window and lag are measured in local calendar days. The weekly limit tracks the week in which the work is scheduled.
 
 See [database definitions](qumi/db.py), [order checks](qumi/orders.py), [message processing](qumi/intake.py), [API](qumi/api.py) and [tests](tests/test_desk.py). Run `uv run --locked pytest -q` for isolated SQLite checks. Set `QUMI_TEST_POSTGRES_URL` to a disposable PostgreSQL database to run the same tests in a fresh schema per test. The test suite never uses the shop URL.

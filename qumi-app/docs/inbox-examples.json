@@ -1,0 +1,201 @@
+[
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-1",
+    "proposal": {
+      "intent": "create",
+      "summary_en": "Mira wants two chocolate truffle cakes and a brownie.",
+      "name": "Mira",
+      "pickup_date": "2027-02-04",
+      "items": [
+        {
+          "op": "set",
+          "dish_id": 1,
+          "quantity": 2
+        },
+        {
+          "op": "set",
+          "dish_id": 4,
+          "quantity": 1
+        }
+      ]
+    }
+  },
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-2",
+    "proposal": {
+      "intent": "change",
+      "summary_en": "Add two cupcakes.",
+      "order_id": 42,
+      "items": [
+        {
+          "op": "add",
+          "dish_id": 3,
+          "quantity": 2
+        }
+      ]
+    }
+  },
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-3",
+    "proposal": {
+      "intent": "change",
+      "summary_en": "Make it one truffle cake in total.",
+      "order_id": 42,
+      "items": [
+        {
+          "op": "set",
+          "dish_id": 1,
+          "quantity": 1
+        }
+      ]
+    }
+  },
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-4",
+    "proposal": {
+      "intent": "change",
+      "summary_en": "One fewer truffle cake.",
+      "order_id": 42,
+      "items": [
+        {
+          "op": "subtract",
+          "dish_id": 1,
+          "quantity": 1
+        }
+      ]
+    }
+  },
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-5",
+    "proposal": {
+      "intent": "change",
+      "summary_en": "Remove all brownies.",
+      "order_id": 42,
+      "items": [
+        {
+          "op": "remove",
+          "dish_id": 4
+        }
+      ]
+    }
+  },
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-6",
+    "proposal": {
+      "intent": "change",
+      "summary_en": "Replace all truffle cakes with one vanilla cake.",
+      "order_id": 42,
+      "items": [
+        {
+          "op": "replace",
+          "dish_id": 2,
+          "quantity": 1,
+          "replaces_dish_id": 1
+        }
+      ]
+    }
+  },
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-7",
+    "proposal": {
+      "intent": "change",
+      "summary_en": "Swap one truffle for one vanilla.",
+      "order_id": 42,
+      "items": [
+        {
+          "op": "replace",
+          "dish_id": 2,
+          "quantity": 1,
+          "replaces_dish_id": 1,
+          "replace_quantity": 1
+        }
+      ]
+    }
+  },
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-8",
+    "proposal": {
+      "intent": "change",
+      "summary_en": "Remove brownies, add two cupcakes and change the inscription.",
+      "notes": "Happy birthday Mira",
+      "order_id": 42,
+      "items": [
+        {
+          "op": "remove",
+          "dish_id": 4
+        },
+        {
+          "op": "add",
+          "dish_id": 3,
+          "quantity": 2
+        }
+      ]
+    }
+  },
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-9",
+    "proposal": {
+      "intent": "change",
+      "summary_en": "Move pickup to Friday.",
+      "pickup_date": "2027-02-05",
+      "order_id": 42
+    }
+  },
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-10",
+    "proposal": {
+      "intent": "change",
+      "summary_en": "Use the morning finishing window.",
+      "slot_id": 7,
+      "order_id": 42
+    }
+  },
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-11",
+    "proposal": {
+      "intent": "change",
+      "summary_en": "Any available time is fine.",
+      "clear_slot": true,
+      "order_id": 42
+    }
+  },
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-12",
+    "proposal": {
+      "intent": "change",
+      "summary_en": "Remove the inscription.",
+      "notes": "",
+      "order_id": 42
+    }
+  },
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-13",
+    "proposal": {
+      "intent": "cancel",
+      "summary_en": "Cancel the entire order.",
+      "order_id": 42
+    }
+  },
+  {
+    "phone": "+919876543210",
+    "source_id": "whatsapp:sample-14",
+    "proposal": {
+      "intent": "clarify",
+      "summary_en": "Customer requested a change without identifying the dish.",
+      "question": "Which dish should we change?"
+    }
+  }
+]

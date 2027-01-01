@@ -1,0 +1,364 @@
+{
+  "$defs": {
+    "Suggestion": {
+      "additionalProperties": false,
+      "properties": {
+        "op": {
+          "enum": [
+            "set",
+            "add",
+            "subtract",
+            "remove",
+            "replace"
+          ],
+          "title": "Op",
+          "type": "string"
+        },
+        "dish_id": {
+          "maximum": 2147483647,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "quantity": {
+          "anyOf": [
+            {
+              "maximum": 999,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Quantity"
+        },
+        "replaces_dish_id": {
+          "anyOf": [
+            {
+              "maximum": 2147483647,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replaces Dish Id"
+        },
+        "replace_quantity": {
+          "anyOf": [
+            {
+              "maximum": 999,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Replace Quantity"
+        }
+      },
+      "required": [
+        "op",
+        "dish_id"
+      ],
+      "title": "Suggestion",
+      "type": "object",
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "remove"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "quantity": {
+                "type": "null"
+              }
+            }
+          },
+          "else": {
+            "required": [
+              "quantity"
+            ],
+            "properties": {
+              "quantity": {
+                "type": "integer"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "op": {
+                "const": "replace"
+              }
+            }
+          },
+          "then": {
+            "required": [
+              "replaces_dish_id"
+            ],
+            "properties": {
+              "replaces_dish_id": {
+                "type": "integer"
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "replaces_dish_id": {
+                "type": "null"
+              },
+              "replace_quantity": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "additionalProperties": false,
+  "properties": {
+    "intent": {
+      "enum": [
+        "create",
+        "change",
+        "cancel",
+        "clarify"
+      ],
+      "title": "Intent",
+      "type": "string"
+    },
+    "summary_en": {
+      "maxLength": 500,
+      "minLength": 1,
+      "title": "Summary En",
+      "type": "string"
+    },
+    "name": {
+      "anyOf": [
+        {
+          "maxLength": 80,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Name"
+    },
+    "order_id": {
+      "anyOf": [
+        {
+          "maximum": 2147483647,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Order Id"
+    },
+    "pickup_date": {
+      "anyOf": [
+        {
+          "format": "date",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Pickup Date"
+    },
+    "slot_id": {
+      "anyOf": [
+        {
+          "maximum": 2147483647,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Slot Id"
+    },
+    "clear_slot": {
+      "default": false,
+      "title": "Clear Slot",
+      "type": "boolean"
+    },
+    "items": {
+      "items": {
+        "$ref": "#/$defs/Suggestion"
+      },
+      "maxItems": 50,
+      "title": "Items",
+      "type": "array"
+    },
+    "notes": {
+      "anyOf": [
+        {
+          "maxLength": 350,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Notes"
+    },
+    "question": {
+      "anyOf": [
+        {
+          "maxLength": 250,
+          "minLength": 1,
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Question"
+    }
+  },
+  "required": [
+    "intent",
+    "summary_en"
+  ],
+  "title": "Proposal",
+  "type": "object",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "intent": {
+            "const": "create"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "order_id": {
+            "type": "null"
+          },
+          "clear_slot": {
+            "const": false
+          },
+          "items": {
+            "minItems": 1,
+            "items": {
+              "properties": {
+                "op": {
+                  "enum": [
+                    "add",
+                    "set"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "intent": {
+            "const": "cancel"
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "items": {
+            "maxItems": 0
+          },
+          "notes": {
+            "type": "null"
+          },
+          "clear_slot": {
+            "const": false
+          },
+          "pickup_date": {
+            "type": "null"
+          },
+          "slot_id": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "properties": {
+          "intent": {
+            "const": "clarify"
+          }
+        }
+      },
+      "then": {
+        "required": [
+          "question"
+        ],
+        "properties": {
+          "question": {
+            "type": "string"
+          },
+          "items": {
+            "maxItems": 0
+          }
+        }
+      },
+      "else": {
+        "properties": {
+          "question": {
+            "type": "null"
+          }
+        }
+      }
+    },
+    {
+      "if": {
+        "required": [
+          "clear_slot"
+        ],
+        "properties": {
+          "clear_slot": {
+            "const": true
+          }
+        }
+      },
+      "then": {
+        "properties": {
+          "slot_id": {
+            "type": "null"
+          }
+        }
+      }
+    }
+  ]
+}
