@@ -215,7 +215,6 @@ $('#example').onclick = () => {
   $('#message').value = 'Hi! Can I get 1 chocolate truffle cake and 2 brownies for tomorrow?'
   $('#name').value ||= 'Mira'
   $('#phone').value ||= '+1 202 555 0136'
-  $('#ai').checked = false
   $('#suggestion').textContent = 'Example message. Review the draft before saving a real order.'
 }
 
@@ -225,10 +224,9 @@ $('#extract').onclick = async () => {
   const controller = new AbortController()
   readController = controller
   $('#extract').textContent = 'Reading… Cancel'
-  $('#method').textContent = $('#ai').checked ? 'Local model may take a minute' : ''
   $('#suggestion').textContent = ''
   try {
-    const result = await api('interpret',{text:$('#message').value,use_ai:$('#ai').checked},'POST',controller.signal)
+    const result = await api('interpret',{text:$('#message').value},'POST',controller.signal)
     if (controller !== readController) return
     items = result.items
     selected = result.pickup_date

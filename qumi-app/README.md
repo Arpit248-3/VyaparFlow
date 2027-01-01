@@ -8,7 +8,7 @@ Open [start.cmd](start.cmd) and visit [the order desk](http://127.0.0.1:8765). T
 
 The initial catalogue, stock levels and recipes are examples. To set up your shop, change **Whisk & Bloom** in the top right, enter physical counts through **Inventory → Adjust** and review **Recipes**. Stock adjustments use the difference from the displayed physical count. Set the default daily workload in shop settings and pick a date to override that day's limit. Set zero for a closed day.
 
-**Try example** uses quick local matching. For AI extraction, check **Use local AI**, run Ollama with the local model `qwen3:14b` available and click **Read message**. `QUMI_MODEL` selects a different installed model. The model receives the menu, local date and message with phone-like sequences masked. It can suggest lines and a pickup date or ask a question. Always check the draft. When the service is offline the app falls back to simple text matching. You can also enter dishes directly. The pasted message is held in the form. Only the confirmed order, its notes and the identity and retry metadata are persisted.
+**Read message** matches catalogue items, quantities and pickup dates in pasted text. Check the editable draft before booking. You can also enter dishes directly. Qumi stores confirmed orders and their notes, identity and retry metadata.
 
 ## How a booking works
 

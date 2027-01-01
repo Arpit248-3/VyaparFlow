@@ -8,7 +8,6 @@ from sqlalchemy import inspect
 
 from qumi import api
 from qumi.api import create_app
-from qumi.intake import Suggestion
 
 START = date(2027, 1, 30)
 
@@ -123,17 +122,19 @@ def test_shared_stock_and_preparation(desk, monkeypatch):
     assert desk.post(endpoint, json=adjustment).is_success
     assert desk.post(endpoint, json=adjustment).json()["replayed"]
     assert place(desk, basket(day=3)).is_success
+    assert stage(desk, 1, "prepare").status_code == 409
+    monkeypatch.setattr(api, "today", lambda: START + timedelta(days=1))
     assert stage(desk, 1, "prepare").is_success
     assert stage(desk, 1, "prepare").is_success
     assert stage(desk, 1, "cancel").status_code == 409
     assert stage(desk, 1, "fulfil").is_success
-    assert state(desk)["schedule"][1]["used"] == 24
+    assert state(desk)["schedule"][0]["used"] == 24
     assert eggs(desk)["held"] == eggs(desk)["on_hand"] == 18
     monkeypatch.setattr(api, "today", lambda: START + timedelta(days=4))
     assert eggs(desk)["overdue"] == 10 and eggs(desk)["free"] == 0
 
 
-def test_recipe_snapshot_and_stale_quote(desk):
+def test_recipe_snapshot_and_stale_quote(desk, monkeypatch):
     assert [
         col["name"] for col in inspect(desk.app.state.engine).get_columns("ingredients")
     ] == ["id", "name"]
@@ -152,9 +153,11 @@ def test_recipe_snapshot_and_stale_quote(desk):
         == 409
     )
     assert preview(desk, payload)["time_units"] == 3
+    assert stage(desk, 1, "prepare").status_code == 409
+    monkeypatch.setattr(api, "today", lambda: START + timedelta(days=1))
     assert stage(desk, 1, "prepare").is_success
     assert eggs(desk)["on_hand"] == 22
-    assert state(desk)["schedule"][1]["used"] == 6
+    assert state(desk)["schedule"][0]["used"] == 6
     assert state(desk)["orders"][0]["total_paise"] == 85000
 
 
@@ -172,9 +175,9 @@ def test_competing_orders_and_retries(desk):
     assert len(state(desk)["orders"]) == 1 and eggs(desk)["held"] == 2
 
 
-def test_order_insensitive_duplicate_and_assistant(desk, monkeypatch):
+def test_order_insensitive_duplicate_and_text_matching(desk):
     text = "two truffle cakes and three brownies day after tomorrow"
-    result = desk.post("/api/interpret", json={"text": text, "use_ai": False}).json()
+    result = desk.post("/api/interpret", json={"text": text}).json()
     assert result["pickup_date"] == "2027-02-01"
     payload = basket(day=2)
     payload["items"] = result["items"]
@@ -183,14 +186,6 @@ def test_order_insensitive_duplicate_and_assistant(desk, monkeypatch):
     payload["items"].reverse()
     payload["request_key"] = str(uuid4())
     assert place(desk, payload).status_code == 409
-    monkeypatch.setattr(
-        "qumi.intake.ask_model",
-        lambda *_: Suggestion(
-            items=[{"dish_id": 999, "quantity": 1}], date_text=None, question=None
-        ),
-    )
-    ai = desk.post("/api/interpret", json={"text": "one brownie tomorrow"}).json()
-    assert ai["items"] == [{"dish_id": 4, "quantity": 1}]
     assert len(state(desk)["orders"]) == 1
 
 
@@ -231,13 +226,9 @@ def test_stock_race_across_days_and_concurrent_repeats(desk):
 
 def test_explicit_quantities_and_window(desk):
     for text in ["cancel my 2 brownies tomorrow", "1.5 brownies tomorrow"]:
-        result = desk.post(
-            "/api/interpret", json={"text": text, "use_ai": False}
-        ).json()
+        result = desk.post("/api/interpret", json={"text": text}).json()
         assert result["question"] and not result["items"]
-    result = desk.post(
-        "/api/interpret", json={"text": "1 brownie in 8 days", "use_ai": False}
-    ).json()
+    result = desk.post("/api/interpret", json={"text": "1 brownie in 8 days"}).json()
     assert result["pickup_date"] is None and result["question"]
     assert (
         desk.post(
@@ -251,3 +242,61 @@ def test_explicit_quantities_and_window(desk):
         == 422
     )
     assert not state(desk)["orders"]
+
+
+def test_split_production_checks_both_weeks_and_consumes_by_day(desk, monkeypatch):
+    assert desk.put("/api/weekly-capacity/2027-01-25", json={"units": 3}).is_success
+    assert desk.put("/api/weekly-capacity/2027-02-01", json={"units": 24}).is_success
+    dish = state(desk)["dishes"][0]
+    dish_id = dish.pop("id")
+    dish.update(lead_days=2, advance_days=2, lag_days=1, prep_units=4)
+    dish["recipe"] = [
+        {"ingredient_id": eggs(desk)["id"], "amount": 1, "stage": stage_name}
+        for stage_name in ("prep", "finish")
+    ]
+    assert desk.put(f"/api/dishes/{dish_id}", json=dish).is_success
+    payload = basket(day=2)
+    assert not preview(desk, basket(day=1))["available"]
+    assert not preview(desk, payload)["available"]
+    assert desk.put("/api/weekly-capacity/2027-01-25", json={"units": 4}).is_success
+    assert desk.put("/api/capacity/2027-01-31", json={"units": 0}).is_success
+    assert desk.put("/api/capacity/2027-02-01", json={"units": 3}).is_success
+    order = place(desk, payload).raise_for_status().json()["order"]
+    assert [(row["date"], row["units"]) for row in order["work"]] == [
+        ("2027-01-30", 4),
+        ("2027-02-01", 2),
+    ]
+    assert eggs(desk)["days"][:3] == [1, 0, 1]
+    endpoint = f"/api/orders/{order['id']}/stage"
+    prep = {"action": "prepare", "production_date": "2027-01-30"}
+    assert desk.post(endpoint, json=prep).is_success
+    assert desk.post(endpoint, json=prep).is_success
+    assert eggs(desk)["on_hand"] == 23 and eggs(desk)["held"] == 1
+    finish = {"action": "prepare", "production_date": "2027-02-01"}
+    assert desk.post(endpoint, json=finish).status_code == 409
+    monkeypatch.setattr(api, "today", lambda: START + timedelta(days=2))
+    assert (
+        desk.post(endpoint, json=finish).raise_for_status().json()["status"]
+        == "prepared"
+    )
+    assert eggs(desk)["on_hand"] == 22 and eggs(desk)["held"] == 0
+
+
+def test_booking_cannot_spend_later_production_stock(desk):
+    desk.post(
+        "/api/inventory/adjust",
+        json={
+            "ingredient_id": eggs(desk)["id"],
+            "amount": -22,
+            "reason": "Warehouse count",
+            "request_key": str(uuid4()),
+        },
+    ).raise_for_status()
+    late = place(desk, basket(day=4)).raise_for_status().json()["order"]
+    early = basket(day=1)
+    plan = preview(desk, early)
+    assert not plan["available"]
+    assert "2027-02-03" in plan["reason"]
+    assert place(desk, early).status_code == 409
+    assert eggs(desk)["days"][4] == 2
+    assert [order["id"] for order in state(desk)["orders"]] == [late["id"]]
