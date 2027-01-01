@@ -113,6 +113,7 @@ export type SpeechStatusItem = {
   key: string; label: string; status: string; detail: string
 }
 export type Bakery = {
+  can_reset?: boolean
   qumi_enabled?: boolean
   pickup_limit: number; minimum_notice: number; speech_provider: string | null
   speech_status?: SpeechStatusItem[]

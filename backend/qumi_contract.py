@@ -28,7 +28,13 @@ def generation_schema():
         node.pop("allOf")
         node["required"] = list(node["properties"])
         for field in node["properties"].values():
-            field.pop("default", None)
+            # Keep the provider grammar small. Large numeric ranges and nested
+            # array limits exceed Gemini's constrained decoding state budget.
+            # The complete unmodified handoff is enforced by VALIDATOR below.
+            for option in [field, *field.get("anyOf", [])]:
+                for key in ("default", "minimum", "maximum", "maxItems", "maxLength",
+                            "minLength", "title", "format"):
+                    option.pop(key, None)
     return schema
 
 

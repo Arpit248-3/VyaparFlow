@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from backend.config import settings
 from backend.interpretation import with_provider
-from backend.providers import InvalidOutput, Transient
+from backend.providers import InvalidOutput, Transient, Unavailable
 from backend.quantities import AMBIGUOUS_COUNT
 
 
@@ -70,10 +70,16 @@ def extract(transcript, catalogue, received_date, *, context=None):
         "operations in English for owner review. Catalogue and date context: "
         + json.dumps(context)
     )
+    def generate(provider, attempts):
+        for _ in range(attempts):
+            try:
+                return provider.generate(prompt, transcript, schema)
+            except Transient:
+                continue
+        raise Unavailable("Transient Qumi extraction error")
+
     try:
-        raw = with_provider(
-            lambda provider, _: provider.generate(prompt, transcript, schema)
-        )
+        raw = with_provider(generate)
         value = json.loads(raw) if raw else None
     except (InvalidOutput, Transient, ValueError, KeyError, IndexError, TypeError):
         value = None

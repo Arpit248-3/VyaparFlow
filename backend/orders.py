@@ -323,6 +323,7 @@ def bakery(db: Db, shop: Shop):
         "stock": stock_snapshot,
         "pickup_limit": finance.PICKUP_LIMIT,
         "pickup_load": pickup_load,
+        "can_reset": settings.app_env != "production",
         "qumi_enabled": bool(settings.gemini_api_key),
         "speech_provider": voice.provider_label(),
         "speech_status": r5_status(),
@@ -1218,11 +1219,6 @@ def week_report(db: Db, shop: Shop, business_date: date | None = None):
 class Question(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     text: str = Field(min_length=1, max_length=500)
-
-
-@router.get("/speech/status")
-def speech_status(shop: Shop):
-    return voice.speech_status_payload()
 
 
 class ReviewedRecording(qumi_bridge.ReviewedTranscript):

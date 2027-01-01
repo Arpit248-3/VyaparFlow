@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Plus, ShieldCheck, UserPlus, UtensilsCrossed } from 'lucide-react'
+import { AlertTriangle, ShieldCheck, UserPlus, UtensilsCrossed } from 'lucide-react'
 import { request, type Bakery, type CustomerProfile, type Draft, type Order } from './bakery'
 import { KitchenSlip } from './Handoffs'
 import { OrderActions } from './Inventory'
@@ -256,7 +256,7 @@ export function WorkspaceViews({ view, bakery, busy, run, review, openOrder, fol
           <button type="button" className="quiet" onClick={() => document.querySelector<HTMLSelectElement>('.language-picker select')?.focus()}>{t('Interface language')}</button>
         </div>
       </div>
-      <div className="order-card">
+      {bakery.can_reset && <div className="order-card">
         <h3>{t('Reset Demo Workspace')}</h3>
         <p className="hint">{t('Reseed this demo session with the realistic populated Bengaluru bakery dataset. Requires typing RESET to confirm.')}</p>
         <label>{t('Type RESET to confirm')}
@@ -279,11 +279,8 @@ export function WorkspaceViews({ view, bakery, busy, run, review, openOrder, fol
           </button>
         </div>
         {resetNotice && <p className="hint" role="status">{resetNotice}</p>}
-      </div>
+      </div>}
     </div>
-    <button type="button" className="quiet hidden-keep-compat" style={{ display: 'none' }} aria-hidden="true">
-      <Plus size={14} />
-    </button>
   </section>
   return null
 }
