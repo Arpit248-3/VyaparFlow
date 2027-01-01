@@ -1,0 +1,373 @@
+import os
+from collections import Counter
+from contextlib import asynccontextmanager
+from datetime import date
+from pathlib import Path
+from typing import Literal
+from uuid import UUID
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import Field
+from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from .db import (
+    DATA,
+    Capacity,
+    Dish,
+    Ingredient,
+    Inventory,
+    Movement,
+    PrepRule,
+    Recipe,
+    Shop,
+    WeekLimit,
+    initialize,
+    make_engine,
+    read_key,
+    transaction,
+)
+from .intake import Message, interpret
+from .orders import (
+    MAX_STOCK,
+    Amount,
+    Basket,
+    Confirmation,
+    Input,
+    Label,
+    PositiveID,
+    change_stage,
+    check_day,
+    checkout,
+    inventory,
+    menu,
+    order_list,
+    schedule,
+    today,
+)
+from .planner import monday
+
+
+class StockItem(Input):
+    name: Label
+    unit: Literal["mg", "ul", "piece"]
+    on_hand: int = Field(strict=True, ge=0, le=MAX_STOCK)
+
+
+class Adjustment(Input):
+    ingredient_id: PositiveID
+    amount: int = Field(strict=True, ge=-MAX_STOCK, le=MAX_STOCK)
+    reason: str = Field(min_length=1, max_length=120)
+    request_key: UUID
+
+
+class Component(Input):
+    ingredient_id: PositiveID
+    amount: Amount
+    stage: Literal["prep", "finish"] = "finish"
+
+
+class RecipeInput(Input):
+    name: Label
+    price_paise: int = Field(strict=True, ge=1, le=100000000)
+    time_units: int = Field(strict=True, ge=1, le=10000)
+    recipe: list[Component] = Field(min_length=1, max_length=100)
+    version: PositiveID | None = None
+    lead_days: int = Field(default=0, strict=True, ge=0, le=7)
+    advance_days: int = Field(default=0, strict=True, ge=0, le=7)
+    lag_days: int = Field(default=0, strict=True, ge=0, le=7)
+    prep_units: int = Field(default=0, strict=True, ge=0, le=9999)
+
+
+class DayInput(Input):
+    units: int = Field(strict=True, ge=0, le=10000)
+
+
+class WeekInput(Input):
+    units: int = Field(strict=True, ge=0, le=70000)
+
+
+class SettingsInput(Input):
+    name: Label
+    default_capacity: int = Field(strict=True, ge=0, le=10000)
+
+
+class Stage(Input):
+    action: Literal["prepare", "fulfil", "cancel"]
+    production_date: date | None = None
+
+
+def create_app(url=None, key=None):
+    @asynccontextmanager
+    async def lifespan(app):
+        if not (url or os.getenv("QUMI_DATABASE_URL")):
+            DATA.mkdir(parents=True, exist_ok=True)
+        app.state.key = key or read_key()
+        app.state.engine = make_engine(
+            url or os.getenv("QUMI_DATABASE_URL") or f"sqlite:///{DATA / 'qumi.db'}"
+        )
+        try:
+            initialize(app.state.engine, app.state.key)
+            yield
+        finally:
+            app.state.engine.dispose()
+
+    app = FastAPI(title="Qumi", lifespan=lifespan, docs_url=None, redoc_url=None)
+    app.add_middleware(
+        TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"]
+    )
+
+    @app.middleware("http")
+    async def check_origin(request: Request, call_next):
+        if request.method != "GET":
+            origin = request.headers.get("origin")
+            if (
+                origin and origin != str(request.base_url).rstrip("/")
+            ) or request.headers.get("x-qumi") != "1":
+                return JSONResponse(
+                    {"detail": "Use the local order desk."}, status_code=403
+                )
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(_, exc):
+        first = exc.errors()[0]
+        field = " ".join(str(x) for x in first["loc"][1:]).replace("_", " ")
+        return JSONResponse(
+            {"detail": f"Check {field}. {first['msg']}"}, status_code=422
+        )
+
+    @app.exception_handler(IntegrityError)
+    async def conflict(_, exc):
+        return JSONResponse(
+            {
+                "detail": "That record conflicts with an existing one. Refresh and review."
+            },
+            status_code=409,
+        )
+
+    def session(write=False):
+        return transaction(app.state.engine, write=write)
+
+    @app.get("/api/desk")
+    def desk():
+        with session() as db:
+            start = today()
+            shop = db.get(Shop, 1)
+            return {
+                "name": shop.name,
+                "default_capacity": shop.default_capacity,
+                "schedule": schedule(db, start),
+                "inventory": inventory(db, start),
+                "dishes": menu(db),
+                "orders": order_list(db, start),
+            }
+
+    @app.post("/api/interpret")
+    def intake(data: Message):
+        with session() as db:
+            dishes = menu(db)
+        return interpret(data, dishes, today())
+
+    @app.post("/api/preview")
+    def preview(data: Basket):
+        with session() as db:
+            return checkout(db, app.state.key, data, today())
+
+    @app.post("/api/orders")
+    def confirm(data: Confirmation):
+        with session(write=True) as db:
+            return checkout(db, app.state.key, data, today(), commit=True)
+
+    @app.post("/api/orders/{order_id}/stage")
+    def stage(order_id: int, data: Stage):
+        with session(write=True) as db:
+            return change_stage(
+                db, order_id, data.action, data.production_date, today()
+            )
+
+    @app.put("/api/capacity/{day}")
+    def set_capacity(day: date, data: DayInput):
+        with session(write=True) as db:
+            start = today()
+            check_day(day, start)
+            slot = next(item for item in schedule(db, start) if item["date"] == day)
+            if data.units < slot["used"]:
+                raise HTTPException(
+                    409, "The new limit would be below already booked work."
+                )
+            db.merge(Capacity(pickup_date=day, units=data.units))
+        return {"saved": True}
+
+    @app.put("/api/weekly-capacity/{week}")
+    def set_weekly_capacity(week: date, data: WeekInput):
+        with session(write=True) as db:
+            slot = next(
+                (day for day in schedule(db, today()) if day["week_start"] == week),
+                None,
+            )
+            if slot is None or week != monday(week):
+                raise HTTPException(422, "Choose a week shown in the booking calendar.")
+            if data.units < slot["week_used"]:
+                raise HTTPException(
+                    409, "The weekly limit would be below already booked work."
+                )
+            db.merge(WeekLimit(week_start=week, units=data.units))
+        return {"saved": True}
+
+    @app.put("/api/shop")
+    def settings(data: SettingsInput):
+        with session(write=True) as db:
+            if any(
+                day["used"] > data.default_capacity and not day["custom"]
+                for day in schedule(db, today())
+            ):
+                raise HTTPException(
+                    409,
+                    "A day already has more work than that limit. Set its own limit first.",
+                )
+            shop = db.get(Shop, 1)
+            shop.name = data.name
+            shop.default_capacity = data.default_capacity
+        return {"saved": True}
+
+    @app.post("/api/ingredients")
+    def add_ingredient(data: StockItem):
+        with session(write=True) as db:
+            if any(
+                name.casefold() == data.name.casefold()
+                for name in db.scalars(select(Ingredient.name))
+            ):
+                raise HTTPException(409, "That ingredient is already in inventory.")
+            item = Ingredient(name=data.name)
+            db.add(item)
+            db.flush()
+            db.add(
+                Inventory(ingredient_id=item.id, unit=data.unit, on_hand=data.on_hand)
+            )
+            return {"id": item.id}
+
+    @app.post("/api/inventory/adjust")
+    def adjust(data: Adjustment):
+        if data.amount == 0:
+            raise HTTPException(422, "Enter a non-zero stock change.")
+        with session(write=True) as db:
+            key_value = str(data.request_key)
+            previous = db.scalar(
+                select(Movement).where(Movement.request_key == key_value)
+            )
+            if previous:
+                if (previous.ingredient_id, previous.amount, previous.reason) != (
+                    data.ingredient_id,
+                    data.amount,
+                    data.reason,
+                ):
+                    raise HTTPException(
+                        409, "Request key already used for another movement."
+                    )
+                return {"id": previous.id, "replayed": True}
+            stock = db.get(Inventory, data.ingredient_id)
+            if not stock:
+                raise HTTPException(404, "Ingredient unavailable.")
+            row = next(
+                item
+                for item in inventory(db, today())
+                if item["id"] == data.ingredient_id
+            )
+            if row["free"] + data.amount < 0 or stock.on_hand + data.amount > MAX_STOCK:
+                raise HTTPException(
+                    409, "Keep physical stock within range and above existing holds."
+                )
+            stock.on_hand += data.amount
+            entry = Movement(
+                ingredient_id=stock.ingredient_id,
+                amount=data.amount,
+                reason=data.reason,
+                request_key=key_value,
+            )
+            db.add(entry)
+            db.flush()
+            return {"id": entry.id, "replayed": False}
+
+    def save_dish(data, dish_id=None):
+        prep_ingredients = {
+            str(part.ingredient_id): part.amount
+            for part in data.recipe
+            if part.stage == "prep"
+        }
+        if (
+            data.lag_days > data.advance_days
+            or data.prep_units >= data.time_units
+            or (
+                not data.prep_units
+                and (prep_ingredients or data.lag_days or data.advance_days)
+            )
+        ):
+            raise HTTPException(
+                422,
+                "Leave at least one finishing unit and use a lag within the advance prep window.",
+            )
+        with session(write=True) as db:
+            components = {(part.ingredient_id, part.stage) for part in data.recipe}
+            if len(components) != len(data.recipe) or not {
+                item for item, _ in components
+            }.issubset(set(db.scalars(select(Inventory.ingredient_id)))):
+                raise HTTPException(
+                    422, "Choose each inventory ingredient once per production stage."
+                )
+            for existing in db.scalars(select(Dish)):
+                if (
+                    existing.name.casefold() == data.name.casefold()
+                    and existing.id != dish_id
+                ):
+                    raise HTTPException(409, "A dish with that name already exists.")
+            if dish_id is None:
+                dish = Dish()
+                db.add(dish)
+            else:
+                dish = db.get(Dish, dish_id)
+                if not dish or dish.version != data.version:
+                    raise HTTPException(
+                        409, "Recipe changed. Reload the menu and review."
+                    )
+                dish.version += 1
+                db.execute(delete(Recipe).where(Recipe.dish_id == dish_id))
+            dish.name = data.name
+            dish.time_units = data.time_units
+            dish.price_paise = data.price_paise
+            db.flush()
+            totals = Counter()
+            for part in data.recipe:
+                totals[part.ingredient_id] += part.amount
+            db.add_all(
+                Recipe(dish_id=dish.id, ingredient_id=item, amount=amount)
+                for item, amount in totals.items()
+            )
+            db.merge(
+                PrepRule(
+                    dish_id=dish.id,
+                    lead_days=data.lead_days,
+                    advance_days=data.advance_days,
+                    lag_days=data.lag_days,
+                    prep_units=data.prep_units,
+                    prep_ingredients=prep_ingredients,
+                )
+            )
+            return {"id": dish.id}
+
+    @app.post("/api/dishes")
+    def add_dish(data: RecipeInput):
+        return save_dish(data)
+
+    @app.put("/api/dishes/{dish_id}")
+    def update_dish(dish_id: int, data: RecipeInput):
+        return save_dish(data, dish_id)
+
+    app.mount("/", StaticFiles(directory=Path(__file__).parent / "static", html=True))
+    return app

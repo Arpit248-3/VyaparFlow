@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#12624d">
+  <title>Qumi · Order desk</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="bar wrap">
+      <div class="brand"><span class="logo"><i data-icon="wheat"></i></span>Qumi</div>
+      <nav aria-label="Workspace">
+        <button data-page="desk" class="active"><i data-icon="panels-top-left"></i>Order desk</button>
+        <button data-page="orders"><i data-icon="clipboard-list"></i>Orders</button>
+        <button data-page="inventory"><i data-icon="boxes"></i>Inventory</button>
+        <button data-page="menu"><i data-icon="book-open"></i>Recipes</button>
+      </nav>
+      <button id="shop" class="plain"><i data-icon="store"></i><span>Shop settings</span><i data-icon="chevron-down"></i></button>
+    </div>
+  </header>
+  <main class="wrap">
+    <div id="status" role="status"></div>
+    <section id="desk">
+      <div class="heading">
+        <div><h1>Order desk</h1><p id="today"></p></div>
+        <button class="plain" id="reset"><i data-icon="rotate-ccw"></i>Clear draft</button>
+      </div>
+      <div class="card capacity">
+        <div class="row"><h2><i data-icon="calendar-days"></i>Production capacity</h2>
+          <div class="stats">
+            <button id="limit" class="link">Edit daily limit</button>
+            <button id="week-limit" class="link">Edit weekly limit</button>
+          </div></div>
+        <div id="days"></div>
+        <p id="week-summary"></p>
+      </div>
+      <form id="draft" class="columns" autocomplete="off">
+        <div class="card intake">
+          <div class="row"><h2><i data-icon="messages-square"></i>Customer message</h2>
+            <button type="button" id="example" class="link">Try example</button></div>
+          <div class="pair">
+            <label>Customer name<input id="name" placeholder="e.g. Mira" required maxlength="80"></label>
+            <label>Phone number<input id="phone" type="tel" autocomplete="off" placeholder="+91 98765 43210" required maxlength="32"></label>
+          </div>
+          <div class="message">
+            <label>Order request<textarea id="message" rows="5" maxlength="2000" placeholder="Paste a WhatsApp message or type what the customer asked for…"></textarea></label>
+            <button type="button" class="assistant" id="extract"><i data-icon="sparkles"></i>Read message</button>
+          </div>
+          <div class="row small"><label class="switch"><input type="checkbox" id="ai" checked>Use local AI</label><span id="method"></span></div>
+          <div id="suggestion" role="status"></div>
+          <details><summary>Message ID <span class="muted">(optional)</span></summary>
+            <label>Original WhatsApp or import ID<input id="source" maxlength="180" placeholder="Use the same ID for a retry"></label>
+          </details>
+        </div>
+        <div class="card review">
+          <div class="row"><h2><i data-icon="receipt-text"></i>Order details</h2><span id="date-label"></span></div>
+          <div class="line labels"><span>Dish</span><span>Quantity</span><span>Amount</span><span></span></div>
+          <div id="lines"></div>
+          <button type="button" id="add" class="link"><i data-icon="plus"></i>Add dish</button>
+          <label>Kitchen notes <span class="muted">(optional)</span><input id="notes" maxlength="350" placeholder="e.g. Write “Happy birthday” on the cake"></label>
+          <div id="live"></div>
+          <div class="row footer"><div><span class="muted">Order total</span><strong id="total">₹0</strong></div>
+          <button class="primary" id="check">Review order<i data-icon="arrow-right"></i></button></div>
+        </div>
+      </form>
+    </section>
+    <section id="orders" hidden></section>
+    <section id="inventory" hidden></section>
+    <section id="menu" hidden></section>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialog-title">
+    <form id="modal-form" autocomplete="off">
+      <div class="row"><h2 id="dialog-title"></h2><button type="button" class="icon" aria-label="Close" id="close"><i data-icon="x"></i></button></div>
+      <div id="body"></div>
+      <div id="problem" role="alert"></div>
+      <div class="actions"><button type="button" class="secondary" id="back">Back</button><button class="primary" id="save">Save</button></div>
+    </form>
+  </dialog>
+</body>
+</html>
