@@ -1,0 +1,58 @@
+import { expect, test } from '@playwright/test'
+
+test('customer, kitchen batch rollup and payments views use the same sample records', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Explore a sample week' }).click()
+  const nav = page.getByRole('navigation')
+  async function open(name: string) {
+    await nav.getByRole('button', { name: 'More' }).click()
+    await nav.getByRole('link', { name, exact: true }).click()
+    await expect(page.getByRole('heading', { name, exact: true })).toBeFocused()
+  }
+  await open('Customers')
+  await page.getByRole('searchbox', { name: 'Customer name' }).fill('Riya')
+  await expect(page.locator('.module summary')).toContainText('₹300')
+  await page.locator('.module summary').click()
+  await expect(page.locator('.module blockquote')).toHaveCount(3)
+  await open('Kitchen')
+  await expect(page.locator('.module')).toContainText('Riya')
+  await expect(page.locator('.module')).toContainText('/ 24')
+  await expect(page.locator('.kitchen-batch-summary')).toBeVisible()
+  await open('Payments')
+  await expect(page.locator('.module')).toContainText('₹300 due')
+  await open('Settings')
+  await expect(page.locator('.module')).toContainText('24 / 60 min')
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390)
+})
+
+test('catalogue details drawer loads BOM, allergens, edits persistently and starts intake', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Start a fresh workspace' }).click()
+  await page.getByRole('navigation').getByRole('link', { name: 'Catalogue' }).click()
+  await page.getByRole('button', { name: 'Open details · Chocolate cupcake' }).click()
+  const detail = page.getByRole('dialog')
+  await expect(detail).toContainText('₹80')
+  await expect(detail).toContainText('35 g')
+  await expect(detail).toContainText('Bottleneck')
+  await expect(detail).toContainText('100% Eggless bakery recipe')
+  await expect(detail).toContainText('Owner verification needed')
+  await expect.poll(() => detail.locator('img').evaluate(img => (img as HTMLImageElement).naturalWidth)).toBe(276)
+
+  // Edit price dynamically and verify persistence across page reload.
+  await detail.getByRole('button', { name: 'Edit Catalogue Item' }).click()
+  await detail.getByLabel('Price (INR)').fill('95')
+  await detail.getByRole('button', { name: 'Save changes' }).click()
+  await expect(detail).toContainText('₹95')
+  await page.reload()
+  await page.getByRole('navigation').getByRole('link', { name: 'Catalogue' }).click()
+  await expect(page.locator('.catalogue-list')).toContainText('₹95 each')
+
+  await page.getByRole('button', { name: 'View details · Chocolate cupcake' }).click()
+  const detailAgain = page.getByRole('dialog')
+  await detailAgain.getByRole('button', { name: 'Create Order in Intake' }).click()
+  await page.getByLabel('Customer name').fill('Mira')
+  await page.getByRole('button', { name: 'Review message' }).click()
+  await expect(page.getByLabel('Product')).toHaveValue('cupcake')
+  await expect(page.locator('article')).toHaveCount(0)
+})
