@@ -29,10 +29,29 @@ export function Review({ draft, products, orders, preference, busy, run, onSave,
   const [pickup, setPickup] = useState(draft.pickup ?? '')
   const [notes, setNotes] = useState(draft.notes)
   const [target, setTarget] = useState(draft.target_id ?? '')
+  const claimOrderOptions = (draft.claim_candidates && draft.claim_candidates.length > 0)
+    ? draft.claim_candidates
+    : orders.map(order => ({
+      id: order.id, customer: order.customer, product: order.product, quantity: order.quantity,
+      pickup: order.pickup, notes: order.notes, total_paise: order.total_paise, status: order.status,
+      revision: order.revision, items: order.items, verified_paise: order.account.verified_paise,
+      refunded_paise: order.account.refunded_paise, outstanding_paise: order.account.outstanding_paise,
+      refund_due_paise: order.account.refund_due_paise,
+    }))
+  const [claimOrderId, setClaimOrderId] = useState(() =>
+    draft.target_id || (claimOrderOptions.length === 1 ? claimOrderOptions[0].id : '')
+  )
+  const [claimAmount, setClaimAmount] = useState(() =>
+    draft.claim_amount_paise ? (draft.claim_amount_paise / 100).toFixed(draft.claim_amount_paise % 100 ? 2 : 0) : ''
+  )
+  const [claimRef, setClaimRef] = useState('')
+  const [claimKey, setClaimKey] = useState(() => crypto.randomUUID())
   const needsChoice = draft.duplicate || (!draft.target_id && ['change', 'unclear'].includes(draft.intent))
   const replyOnly = ['claim', 'cancel', 'enquiry'].includes(draft.intent)
   const changed = JSON.stringify(lines) !== JSON.stringify(initialLines(draft)) ||
     pickup !== (draft.pickup ?? '') || notes !== draft.notes || target !== (draft.target_id ?? '')
+  const matchedSummary = draft.matched_order ?? claimOrderOptions.find(item => item.id === (target || claimOrderId)) ?? null
+  const replyOrder = matchedSummary ? { id: matchedSummary.id, revision: matchedSummary.revision } : undefined
   const path = '/proposals/' + draft.id
   const decide = (action: 'approve' | 'reject') => run(async () => {
     await request(path + '/decision', { action, version: draft.version })
@@ -52,6 +71,17 @@ export function Review({ draft, products, orders, preference, busy, run, onSave,
     }
   }
   const original = orders.find(order => order.id === target)
+  const headingText = draft.intent === 'cancel'
+    ? t('Review cancellation request')
+    : draft.intent === 'claim'
+      ? t('Review payment claim')
+      : draft.intent === 'enquiry'
+        ? (matchedSummary || draft.target_id ? t('Review confirmation enquiry') : t('Review customer enquiry'))
+        : draft.intent === 'unclear'
+          ? t('Review ambiguous message')
+          : original
+            ? t('Review change')
+            : t('Review order')
   const shortage = draft.stock?.ingredients.some(row => row.shortage > 0)
   const priorQuantities = new Map(original?.items.map(item => [item.sku, item.quantity]))
   const updatedQuantities = new Map(draft.items.map(item => [item.sku, item.quantity]))
@@ -60,9 +90,7 @@ export function Review({ draft, products, orders, preference, busy, run, onSave,
   )
   return (
     <section className="sheet review-sheet">
-      <h2 id="proposal-heading" tabIndex={-1}>
-        {draft.intent === 'cancel' ? t('Review cancellation request') : original ? t('Review change') : t('Review order')}
-      </h2>
+      <h2 id="proposal-heading" tabIndex={-1}>{headingText}</h2>
       <p className="customer"><MessageSquareText size={17} aria-hidden="true" />{draft.customer}</p>
       <blockquote className="source-message">{draft.source}</blockquote>
       <p className="hint interpretation">{draft.mode === 'manual'
@@ -70,7 +98,69 @@ export function Review({ draft, products, orders, preference, busy, run, onSave,
         {draft.mode === 'manual'
         ? t('Manual entry. Check the request and fill in the details.')
         : t('AI draft. Check every detail against the message.')}</p>
+      {draft.mode === 'manual' && draft.ai_diagnostic && draft.ai_diagnostic.status !== 'ok' && (
+        <p className="hint">
+          {t('Fallback diagnostics')}: {draft.ai_diagnostic.status} ({draft.ai_diagnostic.provider}) — {draft.ai_diagnostic.detail}
+        </p>
+      )}
       {draft.intent === 'claim' && <p className="question">{t('Record this claim in Mock payments. Only verified receipts reduce the balance.')}</p>}
+      {draft.intent === 'enquiry' && matchedSummary && (
+        <div className="quote" role="region" aria-label={t('Matched saved order')}>
+          <h3><ClipboardCheck size={18} aria-hidden="true" /> {t('Matched saved order')}</h3>
+          <p>
+            <strong>{matchedSummary.items.map(i => `${i.quantity} × ${i.product}`).join(', ') || `${matchedSummary.quantity} × ${matchedSummary.product}`}</strong>
+          </p>
+          <p>
+            {matchedSummary.pickup.replace('T', ' · ')} IST · <span className="order-state" data-stage={matchedSummary.status}>{t(matchedSummary.status)}</span>
+          </p>
+          {matchedSummary.notes && <p>{matchedSummary.notes}</p>}
+          <p>
+            {t('Order total')} <strong>{money(matchedSummary.total_paise)}</strong> · {t('Verified receipts')} {money(matchedSummary.verified_paise)} · {t('Outstanding')} <strong>{money(matchedSummary.outstanding_paise)}</strong>
+          </p>
+          <p className="hint">{t('Read-only enquiry. No order, stock or payment records will change.')}</p>
+        </div>
+      )}
+      {draft.intent === 'claim' && (
+        <form className="panel" onSubmit={event => {
+          event.preventDefault()
+          if (!claimOrderId) return
+          run(async () => {
+            await request('/orders/' + claimOrderId + '/claims', {
+              amount_paise: Math.round(Number(claimAmount) * 100),
+              reference: claimRef.trim(),
+              message_id: draft.id,
+              request_key: claimKey,
+            })
+            setClaimKey(crypto.randomUUID())
+            return () => onClose()
+          })
+        }}>
+          <h3>{t('Pending payment claim details')}</h3>
+          {claimOrderOptions.length > 0 ? (
+            <label>{t('Which order?')}
+              <select required value={claimOrderId} onChange={event => setClaimOrderId(event.target.value)}>
+                <option value="">{t('Choose an order')}</option>
+                {claimOrderOptions.map(order => <option key={order.id} value={order.id}>
+                  {order.customer} · {order.product} · {order.pickup.replace('T', ' ')} · {t('Outstanding')} {money(order.outstanding_paise)}
+                </option>)}
+              </select>
+            </label>
+          ) : (
+            <p className="hint">{t('No eligible unpaid active orders found in this conversation yet.')}</p>
+          )}
+          <label>{t('Amount in rupees')}
+            <input type="number" min="0.01" step="0.01" required value={claimAmount}
+              onChange={event => setClaimAmount(event.target.value)} />
+          </label>
+          <label>{t('Fictional payment reference')}
+            <input required maxLength={80} value={claimRef} placeholder="UPI-500-ADV"
+              onChange={event => setClaimRef(event.target.value)} />
+          </label>
+          <button disabled={busy || !claimOrderId || !claimAmount || !claimRef.trim()}>
+            {t('Record pending payment claim')}
+          </button>
+        </form>
+      )}
       {draft.question && <p className="question">{t(draft.question)}</p>}
       {draft.duplicate && <p className="question">{t('Possible duplicate. Check the earlier request before booking again.')}</p>}
       {draft.guardian_flags && draft.guardian_flags.length > 0 && (
@@ -88,8 +178,8 @@ export function Review({ draft, products, orders, preference, busy, run, onSave,
           </ul>
         </div>
       )}
-      {(draft.question || draft.duplicate || shortage || draft.capacity?.blocked) &&
-        <Reply text={draft.reply_draft ?? draftReply(draft, products)} />}
+      {(replyOnly || draft.reply_draft || draft.question || draft.duplicate || shortage || draft.capacity?.blocked) &&
+        <Reply text={draft.reply_draft ?? draftReply(draft, products)} order={replyOrder} outstanding={matchedSummary?.outstanding_paise} />}
       {Object.keys(draft.evidence).length > 0 && <details>
         <summary>{t('Source details')}</summary>
         {Object.entries(draft.evidence).map(([field, value]) => <p key={field}>

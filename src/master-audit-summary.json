@@ -1,0 +1,76 @@
+{
+  "generated_at_utc": "2027-01-01T18:58:00Z",
+  "schema_version": "0011",
+  "categories": [
+    {
+      "id": "ai_intent",
+      "category": "Conversational AI & Defect A-E",
+      "mode": "LIVE_AI_REFRESHED",
+      "scope": "9 live Gemini cases (gemini-3.5-flash-lite) + 39 master backend cases + Live Chromium E2E",
+      "passed": 9,
+      "total": 9,
+      "pending": 0,
+      "summary": "Fixed confirmation enquiry routing (Defects A/B), inline payment claims (Defect C), AI diagnostic visibility (Defect D), and context headings (Defect E)."
+    },
+    {
+      "id": "dates_guardian",
+      "category": "IST Relative Dates & Quality Guardian",
+      "mode": "VERIFIED_ISOLATED",
+      "scope": "Hinglish/Indic relative dates, optional-year boundaries, 12 Guardian codes, ambiguity blocks",
+      "passed": 12,
+      "total": 12,
+      "pending": 0,
+      "summary": "Verified aaj/kal/parso resolution, confirmation reference preservation, replaced-weight upgrades, and conflicting-weight blocking."
+    },
+    {
+      "id": "orders_stock",
+      "category": "Order Lifecycle, BOM & PostgreSQL Concurrency",
+      "mode": "VERIFIED_ISOLATED",
+      "scope": "PostgreSQL 18.3 concurrency suite (8/8), atomic reservations, kitchen transitions, Golden Day",
+      "passed": 8,
+      "total": 8,
+      "pending": 0,
+      "summary": "Atomic stock locks, no-op edit protection, post-prep edit blocks, and Golden Day persistence verified."
+    },
+    {
+      "id": "payments",
+      "category": "Payments, Claims & Razorpay Test/Mock",
+      "mode": "LOCAL_SIMULATED",
+      "scope": "Manual advance claims, Checkout & Raw-Body Webhook HMAC-SHA256, Test Links, Refunds, rzp_live_ block",
+      "passed": 15,
+      "total": 15,
+      "pending": 0,
+      "summary": "Zero real-money movement; Razorpay Test Mode & Local Deterministic Simulator execute identical cryptographic verification."
+    },
+    {
+      "id": "whatsapp",
+      "category": "WhatsApp Ingestion & Historical Timestamps",
+      "mode": "VERIFIED_ISOLATED",
+      "scope": "Meta GET/POST HMAC-SHA256 webhook, .txt/.zip import, historical IST clock preservation, thread isolation",
+      "passed": 11,
+      "total": 11,
+      "pending": 0,
+      "summary": "Cross-customer display-name thread collision eliminated; WAHA unofficial bridge disabled by default (403)."
+    },
+    {
+      "id": "multilingual_voice",
+      "category": "Multilingual UI & Voice Safeguards",
+      "mode": "PENDING",
+      "scope": "UI parity across en/hi/kn/ta/te (Vitest) & voice validation verified; regional WAV accuracy pending",
+      "passed": 5,
+      "total": 5,
+      "pending": 3,
+      "summary": "Regional speech accuracy (hi/hinglish/kn/ta/te), physical microphone testing, and native-speaker review remain PENDING authorized WAVs."
+    },
+    {
+      "id": "security_ux",
+      "category": "Security, Release Scan & Multi-Viewport UI",
+      "mode": "BROWSER_E2E",
+      "scope": "60 Chromium specs (320px-1440px, 5 themes, WCAG AA, 21 photos), release_audit, 0 npm vulns, 40-worker bench",
+      "passed": 60,
+      "total": 60,
+      "pending": 0,
+      "summary": "Zero console/page errors, zero horizontal overflow across all viewports, zero secret leaks across repo."
+    }
+  ]
+}

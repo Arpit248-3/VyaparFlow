@@ -25,7 +25,11 @@ function Value({ value, currency }: { value: number; currency: boolean }) {
     let frame = 0
     function step(now: number) {
       const progress = Math.min(1, (now - time) / 280)
-      setShown(Math.round(start + (value - start) * (1 - (1 - progress) ** 3)))
+      const nextVal = start + (value - start) * (1 - (1 - progress) ** 3)
+      const rounded = currency && start % 100 === 0 && value % 100 === 0
+        ? Math.round(nextVal / 100) * 100
+        : Math.round(nextVal)
+      setShown(progress >= 1 ? value : rounded)
       if (progress < 1) frame = requestAnimationFrame(step)
     }
     frame = requestAnimationFrame(step)

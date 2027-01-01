@@ -4,7 +4,7 @@
 Bengaluru, India · INR (`₹`) · IST (`Asia/Kolkata`, UTC+05:30) · Schema Revision `0011`
 
 > **Release Status:** **LOCAL RELEASE READY & PERMANENT FEATURE FREEZE (`127.0.0.1`).**  
-> **Safety Notice:** All payment flows run strictly in `LOCAL_SIMULATED_MOCK` or `RAZORPAY_TEST_MODE` (`rzp_live_` credentials are hard-rejected by configuration). Regional-language speech accuracy (`Hindi`, `Hinglish`, `Kannada`, `Tamil`, `Telugu`), physical microphone testing, native-speaker review, hosted deployment, independent baker interviews, and demo video recording remain **`PENDING`** (see [Known Limitations](#22-known-limitations)).
+> **Safety Notice:** All payment flows run strictly in `LOCAL_SIMULATED_MOCK` or `RAZORPAY_TEST_MODE` (`rzp_live_` credentials are hard-rejected by configuration). Temporary local webhook tunnels are stopped before handoff. Regional-language speech accuracy (`Hindi`, `Hinglish`, `Kannada`, `Tamil`, `Telugu`), physical microphone testing, native-speaker review, hosted deployment, independent baker interviews, and demo video recording remain **`PENDING`** (see [Known Limitations](#22-known-limitations)). Full hardening report: [MASTER_AUDIT_REPORT.md](docs/final_audit/MASTER_AUDIT_REPORT.md).
 
 ---
 
@@ -176,19 +176,20 @@ Select **Explore a sample week** on launch to load **Whisk & Bloom** (`21` catal
 
 ## 19. Latest Test Results (`schema 0011`)
 
-- **Backend Python (`.\.venv\Scripts\python.exe -m pytest tests/backend -q -p no:cacheprovider --basetemp .cache\pytest-run`)**: **`178 passed, 32 skipped, 0 failed`** (the `32` skipped tests are itemized with prerequisites & equivalent local coverage in [FINAL_LOCAL_AUDIT.md](docs/FINAL_LOCAL_AUDIT.md#review-of-all-32-skipped-backend-tests)).
-- **Frontend Unit (`npx vitest run`)**: **`5 passed, 0 failed`** (`3` test files).
-- **Playwright Chromium E2E (`npm.cmd run browser`)**: **`57 passed, 0 failed, 0 skipped`** (`1440x900`, `1024x768`, `390x844`, `320px`).
-- **Isolated PostgreSQL `18.3` + Deployment Smoke + Restart (`.\.venv\Scripts\python.exe scripts/postgres_audit.py --deployment-smoke --psycopg`)**: **`8 passed, 0 failed`** + loopback ASGI production smoke + cluster restart verification.
-- **Static & DB Integrity**: `ruff check .` (`0`), `npm.cmd run lint` (`0`), `npm.cmd run build` (`0`), `alembic check` (`0` at `0011`), `scripts/release_audit.py` (`0`), SQLite `PRAGMA integrity_check` (`ok`), `PRAGMA foreign_key_check` (`[]`).
+- **Backend Python (`.\.venv\Scripts\python.exe -m pytest tests/backend -q -p no:cacheprovider`)**: **`217 passed, 32 skipped, 0 failed`** (`178` core + `39` parameterized master scenarios across Groups A–L; all `32` skipped tests are itemized with prerequisites & equivalent local coverage in [MASTER_AUDIT_REPORT.md](docs/final_audit/MASTER_AUDIT_REPORT.md#3-audit-of-all-32-skipped-backend-tests)).
+- **Frontend Unit (`npx vitest run`)**: **`5 passed, 0 failed`** (`3` test files: connection recovery, 5 WCAG AA themes `>= 4.5:1`, 5-language key parity).
+- **Playwright Chromium E2E (`npm.cmd run browser`)**: **`60 passed, 0 failed, 0 skipped`** (`57` core + `3` final acceptance scenarios `FA-GOLDEN-DAY`, `FA-DEFECT-CE-UI`, `FA-RESPONSIVE-THEMES-CATALOGUE` across `320px..1440px`, `5` themes, and `21` verified photos).
+- **Isolated PostgreSQL `18.3` (`.\.venv\Scripts\python.exe scripts/postgres_audit.py`)**: **`8 passed, 0 failed`** concurrent locks, duplicate approvals, `revision` races, verify vs webhook races.
+- **Concurrency Read Benchmark (`.\.venv\Scripts\python.exe scripts/workspace_benchmark.py`)**: **`40` requests / `4` workers / `0` failures**, `p50 = 100.4 ms`, `p95 = 220.18 ms`, `440` SQL queries (`0.65 ms` median).
+- **Static & DB Integrity**: `ruff check backend tests` (`0`), `npm.cmd run lint` (`0`), `npm.cmd run build` (`0`), `alembic check` (`0` at `0011`), `scripts/release_audit.py` (`0` across `286` files + `28` built assets), SQLite `PRAGMA integrity_check` (`ok`), `PRAGMA foreign_key_check` (`[]`).
 
 ## 20. AI Evaluation Results
 
-Latest bounded live check on `schema 0011` (`gemini-3.5-flash-lite` + `openai/gpt-oss-20b`, fixed clock `2027-01-01T14:00:00+05:30`): `10/10` representative cases passed business safety & schema enforcement—including deterministic `"aaj evening 5 baje"` -> `2027-01-01T17:00`, follow-up modification preserving `Happy birthday Noor`, `"Do ya teen... kal evening"` flagged by Guardian (`AMBIGUOUS_QUANTITY`, `AMBIGUOUS_DATETIME`), unsupported nut-free + 20% discount flagged, and `6` cupcakes blocked at HTTP `409` due to `4` liners on hand. Full logs & preserved historical `24/24` + `21/21` runs: [AI_EVALUATION.md](docs/AI_EVALUATION.md).
+Refreshed post-hardening live check on `schema 0011` (`gemini-3.5-flash-lite` primary, fallback `openai/gpt-oss-20b`, fixed IST clock `2027-01-01T16:15:00+05:30`): **`9 / 9` representative live cases** passed cleanly in [`LIVE_AI_EVALUATION_RESULTS.json`](docs/final_audit/LIVE_AI_EVALUATION_RESULTS.json) — covering Hinglish (`"aaj evening 5 baje"` -> `2027-01-01T17:00`), Hindi Devanagari, follow-up weight upgrades (`1 kg -> 1.5 kg` preserving pickup & inscription), confirmation enquiries (`Defect A/B` routing cleanly as read-only `Review confirmation enquiry`), prefilled payment claims (`Defect C` -> `50000` paise), missing info (`AMBIGUOUS_QUANTITY`, `AMBIGUOUS_DATETIME`, `UNCATEGORIZED_ITEM`), and cupcake liner `STOCK_SHORTAGE` (`409` approval block), plus a full **Live AI Chromium + SQLite DB flow** ([`LIVE_BROWSER_EVIDENCE.json`](docs/final_audit/LIVE_BROWSER_EVIDENCE.json)). Full logs & preserved historical `24/24` + `21/21` runs: [AI_EVALUATION.md](docs/AI_EVALUATION.md).
 
 ## 21. Security Safeguards
 
-Hashed SHA-256 `HttpOnly` / `SameSite=Strict` session cookies, `x-vyaparflow: 1` write CSRF guard, PostgreSQL/SQLite lock-based concurrency, webhook HMAC-SHA256 / SHA-512 raw-body signature verification, Zip-Slip upload defense, `1 MiB` audio / `1.5 MiB` API / `26 MiB` import body limits, hard rejection of `rzp_live_` payment keys, `0` npm production vulnerabilities (`npm audit --omit=dev`), and `0` Python dependency advisories across `41` `uv.lock` packages (`api.osv.dev` OSV batch check). Full review: [SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
+Hashed SHA-256 `HttpOnly` / `SameSite=Strict` session cookies, `x-vyaparflow: 1` write CSRF guard, PostgreSQL/SQLite lock-based concurrency, webhook HMAC-SHA256 / SHA-512 raw-body signature verification, historical WhatsApp timestamp preservation & cross-customer thread isolation, Zip-Slip upload defense, `1 MiB` audio / `1.5 MiB` API / `26 MiB` import body limits, hard rejection of `rzp_live_` payment keys, `0` npm vulnerabilities (`npm audit`), `40` runtime/dev Python packages clean across `.venv` (`api.osv.dev` batch check; installer tool `pip 25.0.1` has `12` installer advisories unrelated to app runtime), and `0` secrets across Git history. Full review: [SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md) and [PHASE_F14_SECURITY.md](docs/final_audit/PHASE_F14_SECURITY.md).
 
 ## 22. Known Limitations
 

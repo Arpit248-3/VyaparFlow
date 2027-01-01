@@ -3,6 +3,7 @@ import { SpeechEvaluation } from './SpeechEvaluation'
 import evidence from './reliability-recovery.json'
 import prior from './reliability-recovery-first.json'
 import challenge from './reliability-challenge.json'
+import masterAudit from './master-audit-summary.json'
 import type { SpeechStatusItem } from './bakery'
 import { useText } from './language'
 import { Download, FlaskConical } from 'lucide-react'
@@ -21,6 +22,8 @@ function Measure({ label, value, maximum, display }: {
 export function Reliability({ speechStatus }: { speechStatus?: SpeechStatusItem[] }) {
   const t = useText()
   const [r5Items, setR5Items] = useState<SpeechStatusItem[]>(speechStatus ?? [])
+  const [categoryFilter, setCategoryFilter] = useState<string>('all')
+
   useEffect(() => {
     if (speechStatus?.length) {
       setR5Items(speechStatus)
@@ -39,6 +42,7 @@ export function Reliability({ speechStatus }: { speechStatus?: SpeechStatusItem[
   const passed = evidence.summaries.reduce((total, group) => total + group.passed, 0)
   const raw = new URL('./reliability-recovery.json', import.meta.url).href
   const repeated = new URL('./reliability-challenge.json', import.meta.url).href
+  const masterUrl = new URL('./master-audit-summary.json', import.meta.url).href
   const repeatedPasses = challenge.summaries.reduce((total, group) => total + group.passed, 0)
   const models = [...new Set(challenge.cases.flatMap(row => row.calls.map(call => call.model)))]
   const names: Record<string, string> = {
@@ -47,6 +51,28 @@ export function Reliability({ speechStatus }: { speechStatus?: SpeechStatusItem[
     conversation: 'Conversation routing',
   }
   const peakLatency = Math.max(...evidence.summaries.map(group => group.p95_ms))
+
+  const auditRows = masterAudit.categories.filter(
+    row => categoryFilter === 'all' || row.id === categoryFilter,
+  )
+  const csvContent = [
+    'id,category,mode,passed,total,pending,scope,summary',
+    ...masterAudit.categories.map(row =>
+      [
+        row.id,
+        row.category,
+        row.mode,
+        row.passed,
+        row.total,
+        row.pending,
+        row.scope,
+        row.summary,
+      ]
+        .map(v => `"${String(v).replaceAll('"', '""')}"`)
+        .join(','),
+    ),
+  ].join('\n')
+  const csvHref = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csvContent)
 
   return <details className="reliability">
     <summary><FlaskConical size={19} aria-hidden="true" />{t('AI Reliability Lab')}</summary>
@@ -62,6 +88,48 @@ export function Reliability({ speechStatus }: { speechStatus?: SpeechStatusItem[
       </ul>
     </section>}
     <SpeechEvaluation />
+    <section aria-label={t('Verification coverage matrix')}>
+      <h3>{t('Verification coverage matrix')}</h3>
+      <p className="hint">{t('Separates live provider checks, isolated regression runs, simulated mocks and pending external prerequisites.')}</p>
+      <div className="audit-filter-row" role="group" aria-label={t('Filter audit category')}>
+        <button type="button" className="chip-btn quiet" aria-pressed={categoryFilter === 'all'}
+          onClick={() => setCategoryFilter('all')}>{t('All')}</button>
+        {masterAudit.categories.map(cat => (
+          <button key={cat.id} type="button" className="chip-btn quiet" aria-pressed={categoryFilter === cat.id}
+            onClick={() => setCategoryFilter(cat.id)}>{cat.category}</button>
+        ))}
+      </div>
+      <div className="audit-table-wrap">
+        <table className="audit-table">
+          <thead>
+            <tr>
+              <th>{t('Audit category')}</th>
+              <th>{t('Execution mode')}</th>
+              <th>{t('Verified count')}</th>
+              <th>{t('Scope and findings')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {auditRows.map(row => (
+              <tr key={row.id}>
+                <td><strong>{row.category}</strong></td>
+                <td><span className="order-state" data-stage={row.mode === 'PENDING' ? 'preparing' : 'fulfilled'}>{row.mode}</span></td>
+                <td>{row.passed}/{row.total}{row.pending > 0 ? ` (${row.pending} PENDING)` : ''}</td>
+                <td>{row.summary}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="flex gap-2">
+        <a href={masterUrl} download="vyaparflow-master-audit.json">
+          <Download size={16} aria-hidden="true" />{t('Download master audit JSON')}
+        </a>
+        <a href={csvHref} download="vyaparflow-master-audit.csv">
+          <Download size={16} aria-hidden="true" />{t('Download master audit CSV')}
+        </a>
+      </div>
+    </section>
     <details>
       <summary>{t('Technical evidence')}</summary>
       <p>{t('The live run uses fixed fictional messages. These results cover those inputs only.')} </p>

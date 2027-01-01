@@ -1,0 +1,53 @@
+{
+  "dbPath": ".cache/live-f9-jEFiIL/live-f9.db",
+  "origin": "http://127.0.0.1:55310",
+  "steps": [
+    {
+      "step": "1_create_order",
+      "text": "Riya\n₹800\n\n1 × Eggless chocolate cake · 1 kg\n\n2027-01-03 · 17:00 IST\n\nHappy Birthday Riya\n\nconfirmed\nRevision 1\n\nKitchen slip · Revision 1\nCustomer reply\nStart preparation\nCancel order\nMock payments · ₹800 due\nOrder timeline"
+    },
+    {
+      "step": "2_upgrade_15kg",
+      "text": "Riya\n₹1,200\n\n1 × Eggless chocolate cake · 1.5 kg\n\n2027-01-03 · 17:00 IST\n\nHappy Birthday Riya\n\nconfirmed\nRevision 2\n\nKitchen slip · Revision 2\n\nItems · 1 × Eggless chocolate cake · 1 kg → 1 × Eggless chocolate cake · 1.5 kg\n\nPickup · 2027-01-03 · 17:00 IST\n\nNotes · Happy Birthday Riya\n\nAcknowledge revision\nCustomer reply\nStart preparation\nCancel order\nMock payments · ₹1,200 due\nOrder timeline"
+    },
+    {
+      "step": "3_defect_a_live_ai",
+      "heading": "Review confirmation enquiry",
+      "screenshot": "docs/screenshots/f9-defect-a-enquiry.png"
+    },
+    {
+      "step": "4_defect_b_live_ai",
+      "heading": "Review confirmation enquiry",
+      "copied_reply": true
+    },
+    {
+      "step": "5_defect_c_live_ai_claim_verify",
+      "prefilled": "500",
+      "screenshot": "docs/screenshots/f9-defect-c-claim.png"
+    }
+  ],
+  "db_verification": {
+    "orders": [
+      [
+        "219d0693-a9d7-4feb-a0f1-c85bdb547e42",
+        "Eggless chocolate cake · 1.5 kg",
+        1,
+        120000,
+        3,
+        "confirmed",
+        "Happy Birthday Riya"
+      ]
+    ],
+    "payments": [
+      [
+        50000,
+        "verified",
+        "live-adv-500"
+      ]
+    ]
+  },
+  "console_errors": [
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)",
+    "Failed to load resource: the server responded with a status of 401 (Unauthorized)"
+  ]
+}

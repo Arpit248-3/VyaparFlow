@@ -2,26 +2,27 @@
 
 ## Continuation recovery & deterministic Guardian (schema `0011`)
 
-### Fresh Bounded Live Evaluation (`schema 0011`, `.cache/section3-live-0011.json`)
+### Fresh Bounded Live Evaluation (`schema 0011`, `docs/final_audit/LIVE_AI_EVALUATION_RESULTS.json`)
 
-Executed against the latest schema `0011` FastAPI stack (isolated SQLite database, fixed `Asia/Kolkata` business reference clock `2027-01-01T14:00:00+05:30`) using live configured models `gemini-3.5-flash-lite` (conversational/single-message extraction) and `openai/gpt-oss-20b` (direct Groq check), respecting bounded admission pacing (`2.5s`):
+Executed post-hardening against the final schema `0011` FastAPI stack (isolated SQLite database, fixed `Asia/Kolkata` business reference clock `2027-01-01T16:15:00+05:30`) using live **`gemini-3.5-flash-lite`** (with `openai/gpt-oss-20b` configured as fallback), respecting bounded admission pacing:
 
-| Scenario Tested | Model Identifier | Tokens / Latency | Observed Extracted / Validated Outcome |
-|---|---|---|---|
-| Order creation (`"2 chocolate cupcakes ... 18 July 2030 at 4 pm"`) | `gemini-3.5-flash-lite` | `521` tokens · `1531 ms` | `intent=order`, `mode=ai`, `sku=cupcake`, `qty=2`, `pickup=2030-07-18T16:00`, `total_paise=16000` |
-| Multilingual Hindi Devanagari (`"19 जुलाई 2030 को शाम 5 बजे ... 3 चॉकलेट कपकेक"`) | `gemini-3.5-flash-lite` | `534` tokens · `1282 ms` | `intent=order`, `mode=ai`, `sku=cupcake`, `qty=3`, `pickup=2030-07-19T17:00`, `total_paise=24000` |
-| IST relative datetime (`"Ananya ko aaj evening 5 baje 2 classic brownies dene hain."`) | `gemini-3.5-flash-lite` | `498` tokens · `3578 ms` | `intent=order`, `mode=ai`, `sku=brownie`, `qty=2`, `pickup=2027-01-01T17:00` (resolved deterministically from business clock; fixed clock split in `interpretation.py`) |
-| Follow-up modification preserving untouched fields (`"Make the cake 1.5 kg instead..."`) | `gemini-3.5-flash-lite` | `683` tokens · `1640 ms` | `intent=change`, `sku=cake-15`, `qty=1`, `pickup=2030-09-15T16:00`, `notes="Happy birthday Noor"` preserved |
-| Cancellation request in active thread (`"Please cancel my existing cake order."`) | `gemini-3.5-flash-lite` | `659` tokens · `3765 ms` | `intent=cancel`, `mode=manual`, `clarification_required=True` (no auto-cancel) |
-| Payment claim (`"Maine 500 advance bhej diya hai."`) | `gemini-3.5-flash-lite` | `683` tokens · `1328 ms` | `intent=claim`, `mode=manual`, `clarification_required=True` (verified cash stays ₹0) |
-| Missing clock hour + ambiguous quantity (`"Do ya teen chocolate cupcakes kal evening chahiye"`) | `gemini-3.5-flash-lite` | `503` tokens · `1344 ms` | Model returned `qty=3`, `pickup=null`; deterministic Guardian caught BOTH `AMBIGUOUS_QUANTITY` & `AMBIGUOUS_DATETIME`, `clarification_required=True` |
-| Unsupported promises (`"...strictly nut-free guaranteed with 20% off"` + reply check) | `gemini-3.5-flash-lite` | `540` tokens · `1250 ms` | Guardian flagged `UNSUPPORTED_ALLERGEN_GUARANTEE`; `/api/replies/check` flagged `['allergy', 'guarantee', 'discount']` |
-| Inventory conflict (`"6 chocolate cupcakes chahiye..."` vs `4` liners on hand) | `gemini-3.5-flash-lite` | `531` tokens · `1500 ms` | Guardian flagged `STOCK_SHORTAGE` (`shortage: [2]`); `POST /decision` blocked with HTTP `409 Insufficient liners` |
-| Direct Groq provider check (`"3 classic brownies on 24 July 2030 at 3 pm"`) | `openai/gpt-oss-20b` | `624` tokens · `906 ms` | `intent=order`, `sku=brownie`, `qty=3`, `pickup=2030-07-24T15:00`, `schema_valid=True` |
+| Case ID | Scenario Tested | Model Identifier | Latency (ms) | Observed Extracted / Validated Outcome |
+|---|---|---|---|---|
+| `L01_order_creation` | Multi-item English (`"2 chocolate cupcakes and 2 classic brownies kal evening 6 pm Happy Diwali"`) | `gemini-3.5-flash-lite` | `4234` | `intent=order`, `mode=ai`, `pickup=2027-01-02T18:00`, `total_paise=32000` |
+| `L02_multilingual_hi` | Hindi Devanagari (`"कल सुबह 10 बजे के लिए 3 चॉकलेट कपकेक चाहिए।"`) | `gemini-3.5-flash-lite` | `3657` | `intent=order`, `mode=ai`, `pickup=2027-01-02T10:00`, `total_paise=24000` |
+| `L03_datetime_hinglish` | IST Hinglish (`"Didi aaj evening 5 baje ke liye 1 kg eggless chocolate cake chahiye."`) | `gemini-3.5-flash-lite` | `3609` | `intent=order`, `mode=ai`, `pickup=2027-01-01T17:00`, `total_paise=80000` |
+| `L04_modification` | Follow-up modification (`"1 kg ki jagah 1.5 kg eggless chocolate cake kar dena, baaki sab same."`) | `gemini-3.5-flash-lite` | `4422` | `intent=change`, `mode=ai`, preserved `2027-01-02T17:00` + notes, `total_paise=120000` |
+| `L05_confirmation_defect_a` | Defect A (`"Didi confirm kar dena mera kal 5 baje wala 1 kg eggless chocolate cake, Happy Birthday Riya."`) | `gemini-3.5-flash-lite` | `1453` | `intent=enquiry`, `mode=ai`, matched `target_id`, `approve -> 422` |
+| `L06_payment_claim_defect_c` | Defect C (`"Didi maine 500 rupees advance pay kar diye hain, baaki pickup ke time dunga."`) | `gemini-3.5-flash-lite` | `1250` | `intent=claim`, `mode=ai`, `claim_amount_paise=50000`, matched `target_id`, `approve -> 422` |
+| `L07_cancellation` | Cancellation request (`"Please cancel my existing cake order."`) | `gemini-3.5-flash-lite` | `3187` | `intent=cancel`, `mode=ai`, `clarification_required=True`, `approve -> 422` |
+| `L08_missing_info` | Incomplete qty & time (`"Didi kal evening cupcakes chahiye"`) + promise flags | `gemini-3.5-flash-lite` | `3312` | `mode=manual`, `AMBIGUOUS_QUANTITY`, `AMBIGUOUS_DATETIME`, `UNCATEGORIZED_ITEM`, `approve -> 422`; reply flags `['allergy', 'delivery', 'guarantee']` |
+| `L09_inventory_conflict` | Liner shortage (`"Tomorrow 5 pm ke liye 10 chocolate cupcakes chahiye"` vs `4` liners) | `gemini-3.5-flash-lite` | `3516` | `intent=order`, `mode=ai`, `total_paise=80000`, Guardian `STOCK_SHORTAGE`, `approve -> 409` |
 
-- **Deterministic IST Relative-Date Resolver (`backend/pickup.py`)**: Verified via fixed-clock tests (`tests/backend/test_pickup_resolution.py` anchored at `2027-01-01T16:15:00+05:30` & `2030-05-01T14:00:00+05:30`), resolving Hinglish/regional timings (`"aaj evening 5 baje"`, `"kal subah 10 baje"`, `"parso shaam 6:30 baje"`, `"aaj raat 8 baje"`) while flagging `"kal evening"` / `"aaj subah 10 baje"` as `CLARIFICATION_REQUIRED`.
+*(Plus separate live Chromium + Gemini SQLite end-to-end verification captured in [`LIVE_BROWSER_EVIDENCE.json`](final_audit/LIVE_BROWSER_EVIDENCE.json) showing `Revision 3` (`₹1,200` `1.5 kg`), Defect A/B confirmation enquiries, and Defect C `500` claim -> `50000` paise verified receipt.)*
+
+- **Deterministic IST Relative-Date Resolver (`backend/pickup.py`)**: Verified via fixed-clock tests (`tests/backend/test_pickup_resolution.py` & `test_master_scenarios.py`), resolving Hinglish/regional timings (`"aaj evening 5 baje"`, `"kal subah 10 baje"`, `"parso shaam 6:30 baje"`, `"aaj raat 8 baje"`, yearless `DD Month`) while flagging `"kal evening"` / `"aaj subah 10 baje"` as `CLARIFICATION_REQUIRED` and preserving historical WhatsApp `received_at_ist` clocks.
 - **Whisper Prompt & Safety Controls (`backend/voice.py`)**: Enforces `temperature=0`, ISO-639-1 hints for single-language clips while preserving Hinglish auto-detect, and dynamic `<224`-token catalogue vocabulary prompts without burning live quotas during dry-run/unit verification.
-- **AI Quality Guardian (`backend/guardian.py`, `tests/backend/test_phase5_features.py`)**: Deterministic pre-approval checks flag `AMBIGUOUS_QUANTITY`, `AMBIGUOUS_DATETIME`, `UNCATEGORIZED_ITEM`, `PRICE_AUTHORITATIVE_DB` (enforcing DB totals against customer/AI price overrides), `UNSUPPORTED_ALLERGEN_GUARANTEE`, `STOCK_SHORTAGE`, `PICKUP_CAPACITY_EXCEEDED`, `DUPLICATE_SUSPECTED`, `AMBIGUOUS_TARGET_ORDER`, and `POST_PREP_EDIT_BLOCKED`.
+- **AI Quality Guardian (`backend/guardian.py`, `tests/backend/test_master_scenarios.py`)**: `13` deterministic pre-approval checks including `AMBIGUOUS_QUANTITY`, `AMBIGUOUS_DATETIME`, `UNCATEGORIZED_ITEM`, `PRICE_AUTHORITATIVE_DB`, `UNSUPPORTED_ALLERGEN_GUARANTEE`, `STOCK_SHORTAGE`, `PICKUP_CAPACITY_EXCEEDED`, `DUPLICATE_SUSPECTED`, `AMBIGUOUS_TARGET_ORDER`, `MULTIPLE_MATCHING_ORDERS`, `MULTI_INTENT_DETECTED`, `CONFIRMED_ORDER_NO_OP`, and `POST_PREP_EDIT_BLOCKED`.
 - **Regional WAV Gate**: `Regional-language speech accuracy (Hindi, Hinglish, Kannada, Tamil, Telugu)`, `Physical microphone testing`, and `Native-speaker validation` remain **PENDING** authorized WAV files. Historical `"Do Yatine"` / `"Duolingo"` failure evidence and older dated live runs below remain preserved verbatim.
 
 ## Recovery · 1 January 2027 IST

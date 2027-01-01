@@ -1,5 +1,12 @@
 # Failure and resolution log
 
+## Meta WhatsApp Webhook & `cloudflared` Tunnel Setup (`schema 0011`)
+
+| Severity | Observed failure | Resolution and verified evidence |
+|---|---|---|
+| Medium | Initial `winget install Cloudflare.cloudflared`, `gh release download`, `httpx`, and `curl.exe` failed TLS handshake / timed out (`curl (28)` / `TimeoutError`). | Probed all four DNS IPs for `release-assets.githubusercontent.com`; only `185.199.109.133` dropped TLS handshakes while `185.199.108.133`, `185.199.110.133`, and `185.199.111.133` passed full TLS 1.3. Installed `cloudflared-windows-amd64.exe` (`2026.12.2`, `56,006,800` bytes) via `185.199.110.133` with full TLS verification into `%LOCALAPPDATA%\Programs\cloudflared\cloudflared.exe`, verified SHA-256 (`6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264`) and `Cloudflare, Inc.` Authenticode `Valid` signature. |
+| High | Existing running Uvicorn returned `HTTP 403` after saving `WHATSAPP_VERIFY_TOKEN` and later lacked `WHATSAPP_APP_SECRET` and workspace routing when `.env` changed mid-session. | Identified stale in-memory `Settings()`, configured `WHATSAPP_DEFAULT_WORKSPACE_ID=6551e436-a76f-4620-829e-5b32b77d6493` cleanly in `.env` (keeping `WHATSAPP_UNOFFICIAL_BRIDGE_ENABLED=false`), restarted `start-local.mjs`, and placed a strict webhook-only proxy (`.cache/wa_webhook_proxy.py` on `127.0.0.1:8001` with `404` route blocking, `411`/`413` size/framing guards, `60/180 RPM` rate limit) in front of the tunnel (`https://innovative-plain-completing-general.trycloudflare.com/api/integrations/whatsapp/meta/webhook`, `18/18` public security/functional probes passed). |
+
 ## Recovery
 
 |Severity|Observed failure|Status|

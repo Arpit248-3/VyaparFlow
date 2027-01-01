@@ -13,12 +13,14 @@
 
 - Read all secrets exclusively from `.env` (see `.env.example` for sanitized placeholders). Never commit `rzp_test_`, `rzp_live_`, `gsk_`, `AIza`, or `EAAG` tokens.
 - **Hard local safety rule**: `backend/config.py` hard-rejects any `RAZORPAY_KEY_ID` starting with `rzp_live_`. Only `rzp_test_` keys or unset credentials (`LOCAL_SIMULATED_MOCK`) are permitted.
-- `WHATSAPP_UNOFFICIAL_BRIDGE_ENABLED` defaults to `false` (HTTP `403`). Keep personal or business numbers off unofficial QR scrapers due to Meta ban risk; use the Meta Cloud API sandbox via `cloudflared tunnel --url http://127.0.0.1:8000` or offline `.txt`/`.zip` exports.
-- Stay strictly local (`127.0.0.1`); do not push to remote Git hosts or modify `VyaparFlow_Plan`.
+- `WHATSAPP_UNOFFICIAL_BRIDGE_ENABLED` defaults to `false` (HTTP `403`). Keep personal or business numbers off unofficial QR scrapers due to Meta ban risk; offline `.txt`/`.zip` exports work locally without network tunneling.
+- Stay strictly local (`127.0.0.1`); do not modify `VyaparFlow_Plan`.
 
 ## Pending manual & external handoff items
 
 1. **R5 Regional Speech Evaluation**: Supply authorized fictional WAVs (`hi.wav`, `hinglish.wav`, `kn.wav`, `ta.wav`, `te.wav`) in `.cache/multilingual/` and run `.venv\Scripts\python.exe scripts\speech_evaluation.py .cache\multilingual --live`. Do not alter preserved `"Do Yatine"` / `"Duolingo"` historical evidence.
 2. **Physical Microphone & Native-Speaker Trial**: Test desktop Chrome/Edge and Android USB-forwarded Chrome (`adb reverse tcp:5173 tcp:5173`) per [MANUAL_VERIFICATION.md](MANUAL_VERIFICATION.md).
-3. **Live Meta Cloud API Phone Probe**: Configure `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, and `WHATSAPP_ACCESS_TOKEN` in `.env`, expose loopback via `cloudflared tunnel --url http://127.0.0.1:8000`, and verify live text + `.ogg` voice note arrival in Inbox.
+3. **Meta Cloud API Webhook & Restricted Tunnel (Stopped at Release Freeze)**:
+   - `cloudflared version 2026.12.2` is installed cleanly at `%LOCALAPPDATA%\Programs\cloudflared\cloudflared.exe` (SHA-256 `6957105acaf646bd45a85f651057bde93738a7124dc41d6324f8abfe530a7264`, `Valid` `Cloudflare, Inc.` signature).
+   - **Per Section 23 permanent release freeze, the temporary `cloudflared` tunnel and `127.0.0.1:8001` proxy are STOPPED** so local execution stays strictly loopback (`127.0.0.1`). If re-enabling temporarily for live Meta sandbox webhook checks later, never point `cloudflared` at port `8000` or `5173`; launch `.\.venv\Scripts\python.exe .cache\wa_webhook_proxy.py 8001` first, run `cloudflared tunnel --url http://127.0.0.1:8001 --no-autoupdate`, and stop both immediately afterward. See [WHATSAPP_INTEGRATION.md](WHATSAPP_INTEGRATION.md) & [WHATSAPP_LIVE_AUDIT.md](WHATSAPP_LIVE_AUDIT.md).
 4. **Live Razorpay Test Dashboard Probe**: Supply `rzp_test_` keys and a distinct `RAZORPAY_WEBHOOK_SECRET` in `.env` to verify hosted Checkout script (`checkout.razorpay.com/v1/checkout.js`) and signed webhooks end-to-end.

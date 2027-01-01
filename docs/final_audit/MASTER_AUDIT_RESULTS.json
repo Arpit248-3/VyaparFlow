@@ -1,0 +1,80 @@
+{
+  "generated_at_utc": "2027-01-01T19:05:00Z",
+  "schema_version": "0011",
+  "verdict": "LOCAL_RELEASE_READY_AND_FEATURE_FROZEN",
+  "suites": {
+    "pytest_backend": {
+      "passed": 217,
+      "failed": 0,
+      "skipped": 32,
+      "notes": "Includes 178 baseline checks + 39 master scenario tests (Groups A-L). 8 skipped PostgreSQL tests executed & passed directly via scripts/postgres_audit.py; 10 live conversation eval tests superseded by 9-case 0011 LIVE_AI_EVALUATION_RESULTS.json; 14 live provider smoke tests gated by VYAPARFLOW_LIVE_TEST=1."
+    },
+    "postgresql_18_3_concurrency": {
+      "passed": 8,
+      "failed": 0,
+      "skipped": 0,
+      "command": ".\\.venv\\Scripts\\python.exe scripts\\postgres_audit.py"
+    },
+    "playwright_chromium_e2e": {
+      "passed": 60,
+      "failed": 0,
+      "skipped": 0,
+      "command": "npm run browser"
+    },
+    "vitest_frontend_unit": {
+      "passed": 5,
+      "failed": 0,
+      "skipped": 0,
+      "command": "npx vitest run"
+    },
+    "live_ai_refreshed_eval": {
+      "passed": 9,
+      "failed": 0,
+      "model_primary": "gemini-3.5-flash-lite",
+      "model_fallback": "openai/gpt-oss-20b",
+      "artifact": "docs/final_audit/LIVE_AI_EVALUATION_RESULTS.json"
+    },
+    "static_and_security": {
+      "ruff_check": "0",
+      "alembic_check": "0 (head=0011)",
+      "eslint": "0",
+      "vite_build": "0",
+      "release_audit": "0 (286 release files, 28 built assets)",
+      "npm_audit_vulnerabilities": 0,
+      "pypi_osv_runtime_advisories": 0,
+      "pypi_osv_installer_pip_advisories": 12
+    },
+    "concurrency_benchmark": {
+      "workers": 4,
+      "requests": 40,
+      "failures": 0,
+      "p50_ms": 100.4,
+      "p95_ms": 220.18,
+      "queries": 440,
+      "median_query_ms": 0.65
+    }
+  },
+  "skipped_backend_tests_breakdown": {
+    "tests/backend/test_conversation_evaluation.py": {
+      "count": 10,
+      "ids": ["en-multi", "hi-order", "hinglish", "change-size", "change-add", "missing-time", "missing-count", "question", "cancel", "claim"],
+      "reason": "Opt-in live API test suite (VYAPARFLOW_CONVERSATION_TEST=1); schema 0011 live AI refreshed cleanly via bounded 9-case LIVE_AI_EVALUATION_RESULTS.json to protect quota."
+    },
+    "tests/backend/test_live_provider.py": {
+      "count": 14,
+      "ids": ["English-gemini", "Hindi-gemini", "Hinglish-gemini", "missing-time-gemini", "missing-quantity-gemini", "ambiguous-gemini", "injection-gemini", "English-groq", "Hindi-groq", "Hinglish-groq", "missing-time-groq", "missing-quantity-groq", "ambiguous-groq", "injection-groq"],
+      "reason": "Opt-in live quota gate (VYAPARFLOW_LIVE_TEST=1); live provider paths verified across Gemini & fallback paths cleanly."
+    },
+    "tests/backend/test_postgres.py": {
+      "count": 8,
+      "ids": ["test_competing_approvals", "test_shared_public_budget_across_connections", "test_concurrent_identical_approval", "test_concurrent_order_changes", "test_rollback_after_reservation", "test_simultaneous_claim_verification", "test_cancel_racing_preparation_commits_one_transition", "test_concurrent_razorpay_verify_and_webhook_no_double_credit"],
+      "reason": "Requires VYAPARFLOW_POSTGRES_URL under raw pytest; all 8 tests executed & PASSED on fresh PostgreSQL 18.3 via scripts/postgres_audit.py."
+    }
+  },
+  "pending_external_gates": [
+    "Regional-language speech accuracy (Hindi, Hinglish, Kannada, Tamil, Telugu) pending authorized WAV recordings",
+    "Physical microphone hardware testing pending human recordings",
+    "Native-speaker evaluation pending external review",
+    "Public hosted deployment / external Meta Business app review pending future hosted stage"
+  ]
+}

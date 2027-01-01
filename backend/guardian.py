@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 from backend.conversations import AMBIGUOUS_COUNT
 from backend.languages import CLARIFY, language_hint
 from backend.models import Order, Product, Proposal, Turn
+from backend.review import get_draft_meta
 
 CURRENCY_MENTION = re.compile(
     r"(?:₹|rs\.?|inr|rupees?)\s*([0-9][0-9,]*(?:\.\d+)?)", re.IGNORECASE
@@ -153,8 +154,37 @@ def evaluate_guardian(
             }
         )
 
+    meta = get_draft_meta(turn)
+    if meta.get("multi_intent") and meta.get("claim_amount_paise"):
+        flags.append(
+            {
+                "code": "MULTI_INTENT_DETECTED",
+                "severity": "warn",
+                "message": (
+                    f"Message also mentions a ₹{meta['claim_amount_paise'] // 100:,} advance/payment claim; "
+                    "record and verify that payment claim separately after reviewing this order."
+                ),
+            }
+        )
+    if meta.get("no_op"):
+        flags.append(
+            {
+                "code": "CONFIRMED_ORDER_NO_OP",
+                "severity": "warn",
+                "message": "Proposed values match the existing confirmed order with no actual changes.",
+            }
+        )
+    if turn.intent in ("enquiry", "claim") and not turn.target_id and len(meta.get("claim_candidates") or []) > 1:
+        flags.append(
+            {
+                "code": "MULTIPLE_MATCHING_ORDERS",
+                "severity": "warn",
+                "message": "Multiple active orders match this conversation; choose the specific order carefully.",
+            }
+        )
+
     # 9. Post-prep edit block
-    if turn.target_id:
+    if turn.target_id and turn.intent in ("change", "unclear"):
         target = db.get(Order, turn.target_id)
         if target and target.stage != "confirmed":
             flags.append(
