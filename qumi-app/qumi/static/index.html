@@ -31,11 +31,15 @@
       <div class="card capacity">
         <div class="row"><h2><i data-icon="calendar-days"></i>Production capacity</h2>
           <div class="stats">
+            <button id="edit-slots" class="link">Finishing slots</button>
             <button id="limit" class="link">Edit daily limit</button>
             <button id="week-limit" class="link">Edit weekly limit</button>
           </div></div>
         <div id="days"></div>
         <p id="week-summary"></p>
+        <label id="window-label" hidden>Finishing time (India)
+          <select id="window"></select>
+        </label>
       </div>
       <form id="draft" class="columns" autocomplete="off">
         <div class="card intake">

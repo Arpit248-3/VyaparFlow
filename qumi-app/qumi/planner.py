@@ -10,7 +10,7 @@ def monday(day):
     return day - timedelta(days=day.weekday())
 
 
-def plan_work(basket, dishes, pickup, days):
+def plan_work(basket, dishes, pickup, days, slots=(), validate=None):
     start = days[0]["date"]
     daily = {slot["date"]: slot["free"] for slot in days}
     weekly = {slot["week_start"]: slot["week_free"] for slot in days}
@@ -62,6 +62,27 @@ def plan_work(basket, dishes, pickup, days):
                         "Too little notice for the required preparation interval.",
                     )
                 batches.append((options, task))
+    # Keep finishing for one pickup together. Prep still uses the day/week budgets.
+    windows = [slot for slot in slots if slot["production_date"] == pickup]
+    preferred = basket.slot_id if pickup == basket.pickup_date else None
+    if windows or preferred:
+        finish_units = sum(task["units"] for task in work)
+        window = next(
+            (
+                slot
+                for slot in windows
+                if slot["free"] >= finish_units
+                and (preferred is None or slot["id"] == preferred)
+            ),
+            None,
+        )
+        if not window:
+            return [], "No matching finishing slot has enough capacity."
+        for task in work:
+            task["slot_id"] = window["id"]
+            task["start_hour"] = window["start_hour"]
+            task["end_hour"] = window["end_hour"]
+
     # Place constrained batches first. Try the latest valid day, backtracking if
     # it leaves a later batch without a day. A line's prep batch stays together.
     batches.sort(key=lambda pair: (len(pair[0]), -pair[1]["units"]))
@@ -71,7 +92,9 @@ def plan_work(basket, dishes, pickup, days):
     def assign(index):
         if index == len(batches):
             return True
-        state = (index, tuple(daily.values()))
+        # With incoming deliveries, equal workload can mean different dated ingredients.
+        allocation = tuple(task["production_date"] for task in work) if validate else ()
+        state = (index, tuple(daily.values()), allocation)
         if state in failed or len(failed) >= budget:
             return False
         options, task = batches[index]
@@ -83,7 +106,7 @@ def plan_work(basket, dishes, pickup, days):
             daily[day] -= cost
             weekly[week] -= cost
             work.append({**task, "production_date": day})
-            if assign(index + 1):
+            if (not validate or not validate(work)) and assign(index + 1):
                 return True
             work.pop()
             weekly[week] += cost
@@ -106,20 +129,28 @@ def plan_work(basket, dishes, pickup, days):
     ), None
 
 
-def check_materials(work, inventory, days):
+def material_balances(work, inventory, days, incoming_by_day=None):
+    incoming = incoming_by_day or {}
     demand = Counter()
     for task in work:
         for item, amount in task["materials"].items():
             demand[task["production_date"], int(item)] += amount
     for stock in inventory:
+        item = stock["id"]
         balance = stock["on_hand"] - stock["overdue"]
         for slot, held in zip(days, stock["days"], strict=True):
             day = slot["date"]
-            balance -= held + demand[day, stock["id"]]
-            if balance < 0:
-                return (
-                    f"{stock['name']} is short by {-balance} {stock['unit']} on {day}."
-                )
+            balance += incoming.get((day, item), 0)
+            balance -= held + demand[day, item]
+            yield stock, day, balance
+
+
+def check_materials(work, inventory, days, incoming_by_day=None):
+    for stock, day, balance in material_balances(
+        work, inventory, days, incoming_by_day
+    ):
+        if balance < 0:
+            return f"{stock['name']} is short by {-balance} {stock['unit']} on {day}."
     return None
 
 
@@ -130,4 +161,7 @@ def work_view(task: ProductionWork):
         "date": task.production_date,
         "units": task.units,
         "complete": task.complete,
+        "slot_id": task.slot_id,
+        "start_hour": task.slot.start_hour if task.slot else None,
+        "end_hour": task.slot.end_hour if task.slot else None,
     }

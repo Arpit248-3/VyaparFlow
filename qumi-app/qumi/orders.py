@@ -18,6 +18,7 @@ from sqlalchemy import select
 
 from .db import (
     Capacity,
+    CapacitySlot,
     Customer,
     Dish,
     Ingredient,
@@ -25,14 +26,18 @@ from .db import (
     Movement,
     Order,
     OrderLine,
+    Payment,
     PrepRule,
     ProductionWork,
     Recipe,
+    Refund,
     Reservation,
     Shop,
+    StockDelivery,
+    StockDeliveryLine,
     WeekLimit,
 )
-from .planner import check_materials, monday, plan_work, work_view
+from .planner import check_materials, material_balances, monday, plan_work, work_view
 
 SHOP_TIME = ZoneInfo("Asia/Kolkata")
 HORIZON = 7
@@ -102,6 +107,7 @@ class Basket(Input):
     notes: str = Field(default="", max_length=350)
     source_id: str = Field(default="", max_length=180)
     request_key: UUID
+    slot_id: PositiveID | None = None
 
     @field_validator("name", "notes")
     @classmethod
@@ -198,6 +204,106 @@ def inventory(db, start):
     return items
 
 
+def incoming_by_day(db, start):
+    incoming = Counter()
+    if db.get(Shop, 1).allow_expected_deliveries:
+        for day, item, amount in db.execute(
+            select(
+                StockDelivery.expected_date,
+                StockDeliveryLine.ingredient_id,
+                StockDeliveryLine.expected_amount,
+            )
+            .join(StockDeliveryLine)
+            .where(
+                StockDelivery.status == "scheduled",
+                StockDelivery.expected_date.between(
+                    start, start + timedelta(days=HORIZON)
+                ),
+            )
+        ):
+            incoming[day, item] += amount
+    return incoming
+
+
+def projection_problem(db, start, items=None):
+    stocks = inventory(db, start)
+    if items is not None:
+        stocks = [row for row in stocks if row["id"] in items]
+    return check_materials(
+        [], stocks, [{"date": day} for day in dates(start)], incoming_by_day(db, start)
+    )
+
+
+def capacity_slots(db, start):
+    used = Counter()
+    for slot_id, units in db.execute(
+        select(ProductionWork.slot_id, ProductionWork.units)
+        .join(Order)
+        .where(
+            ProductionWork.slot_id.is_not(None),
+            Order.status != "cancelled",
+            ProductionWork.production_date.in_(dates(start)),
+        )
+    ):
+        used[slot_id] += units
+    return [
+        {
+            "id": slot.id,
+            "production_date": slot.production_date,
+            "start_hour": slot.start_hour,
+            "end_hour": slot.end_hour,
+            "units": slot.units,
+            "used": used[slot.id],
+            "free": slot.units - used[slot.id],
+        }
+        for slot in db.scalars(
+            select(CapacitySlot)
+            .where(CapacitySlot.production_date.in_(dates(start)))
+            .order_by(CapacitySlot.production_date, CapacitySlot.start_hour)
+        )
+    ]
+
+
+def slot_totals(db, start):
+    totals = Counter()
+    for slot in capacity_slots(db, start):
+        totals[slot["production_date"]] += slot["units"]
+    return totals
+
+
+def save_slot(db, start, data):
+    day = data.production_date
+    check_day(day, start)
+    if data.end_hour <= data.start_hour:
+        raise HTTPException(422, "End hour must follow start hour.")
+    limit = next(row["limit"] for row in schedule(db, start) if row["date"] == day)
+    total = data.units
+    record = None
+    for slot in capacity_slots(db, start):
+        if slot["production_date"] != day:
+            continue
+        if (slot["start_hour"], slot["end_hour"]) == (data.start_hour, data.end_hour):
+            if data.units < slot["used"]:
+                raise HTTPException(409, "Slot already has more booked work.")
+            record = db.get(CapacitySlot, slot["id"])
+        else:
+            if (
+                data.start_hour < slot["end_hour"]
+                and data.end_hour > slot["start_hour"]
+            ):
+                raise HTTPException(409, "Finishing slots cannot overlap.")
+            total += slot["units"]
+    if total > limit:
+        raise HTTPException(409, "Slots exceed the daily capacity.")
+    if record:
+        record.units = data.units
+    else:
+        record = CapacitySlot(**data.model_dump())
+        db.add(record)
+    db.flush()
+    return {"id": record.id, **data.model_dump()}
+
+
 def menu(db):
     rules = {r.dish_id: r for r in db.scalars(select(PrepRule))}
     recipes = defaultdict(list)
@@ -230,7 +336,39 @@ def menu(db):
     ]
 
 
-def order_view(order, lines):
+def payment_summaries(db, order_ids):
+    # Aggregate independently so several refunds cannot multiply a payment.
+    refunded = Counter()
+    reserved = Counter()
+    for row in db.scalars(select(Refund).where(Refund.order_id.in_(order_ids))):
+        if row.status == "processed":
+            refunded[row.order_id] += row.amount_paise
+        if row.status != "failed":
+            reserved[row.payment_id] += row.amount_paise
+    payments = defaultdict(list)
+    for row in db.scalars(
+        select(Payment).where(Payment.order_id.in_(order_ids)).order_by(Payment.id)
+    ):
+        payments[row.order_id].append(
+            {
+                "id": row.id,
+                "provider": row.provider,
+                "status": row.status,
+                "amount_paise": row.amount_paise,
+                "refundable_paise": row.amount_paise - reserved[row.id]
+                if row.status == "captured"
+                else 0,
+            }
+        )
+    return payments, refunded
+
+
+def order_view(order, lines, summaries):
+    payments, refunded = summaries
+    transactions = payments[order.id]
+    total = sum(line.price_paise * line.quantity for line in lines)
+    paid = sum(p["amount_paise"] for p in transactions if p["status"] == "captured")
+    pending = sum(p["amount_paise"] for p in transactions if p["status"] == "pending")
     return {
         "id": order.id,
         "name": order.customer_name,
@@ -249,7 +387,14 @@ def order_view(order, lines):
             }
             for line in lines
         ],
-        "total_paise": sum(line.price_paise * line.quantity for line in lines),
+        "total_paise": total,
+        "payments": transactions,
+        "paid_paise": paid,
+        "pending_paise": pending,
+        "refunded_paise": refunded[order.id],
+        "balance_due_paise": 0
+        if order.status == "cancelled"
+        else total - paid + refunded[order.id],
         "time_units": sum(line.time_units * line.quantity for line in lines),
     }
 
@@ -261,7 +406,7 @@ def get_order(db, order):
         .order_by(OrderLine.dish_id)
     )
     return {
-        **order_view(order, list(lines)),
+        **order_view(order, list(lines), payment_summaries(db, [order.id])),
         "work": [
             work_view(t)
             for t in db.scalars(
@@ -302,8 +447,11 @@ def order_list(db, start):
         .order_by(ProductionWork.production_date)
     ):
         work[task.order_id].append(work_view(task))
+    summaries = payment_summaries(
+        db, statement.with_only_columns(Order.id).order_by(None)
+    )
     return [
-        {**order_view(order, lines[order.id]), "work": work[order.id]}
+        {**order_view(order, lines[order.id], summaries), "work": work[order.id]}
         for order in orders
     ]
 
@@ -314,7 +462,10 @@ def checkout(db, key, basket: Basket, start, *, commit=False):
     lines = [line.model_dump() for line in basket.items]
     signature = digest(key, "order", [cid, basket.pickup_date.isoformat(), lines])
     source = digest(key, "source", basket.source_id) if basket.source_id else None
-    payload = digest(key, "request", [signature, basket.name, basket.notes, source])
+    request_data = [signature, basket.name, basket.notes, source]
+    if basket.slot_id is not None:
+        request_data.append(basket.slot_id)
+    payload = digest(key, "request", request_data)
     request_key = str(basket.request_key)
     lookup = Order.request_key == request_key
     if source:
@@ -356,30 +507,53 @@ def checkout(db, key, basket: Basket, start, *, commit=False):
         )
         for row in dish["recipe"]:
             required[row["ingredient_id"]] += row["amount"] * line.quantity
-    ingredients = []
-    stocks = inventory(db, start)
-    for stock in stocks:
-        need = required.get(stock["id"])
-        if need:
-            ingredients.append(
-                {
-                    "id": stock["id"],
-                    "name": stock["name"],
-                    "unit": stock["unit"],
-                    "required": need,
-                    "free": stock["free"],
-                    "missing": max(0, need - stock["free"]),
-                }
-            )
+    stocks = [row for row in inventory(db, start) if row["id"] in required]
     days = schedule(db, start)
+    slots = capacity_slots(db, start)
+    incoming = incoming_by_day(db, start)
     day = next(slot for slot in days if slot["date"] == basket.pickup_date)
-    has_stock = all(row["missing"] == 0 for row in ingredients)
+
+    def validate(work):
+        return check_materials(work, stocks, days, incoming)
 
     def candidate(pickup):
-        work, reason = plan_work(basket, dishes, pickup, days)
-        return work, reason or check_materials(work, stocks, days)
+        work, reason = plan_work(basket, dishes, pickup, days, slots)
+        if reason:
+            return work, reason
+        shortage = validate(work)
+        if shortage and incoming and any(t["stage"] == "prep" for t in work):
+            # A different batch may need the last prep day to wait for a shipment.
+            # Keep the original dated plan for a meaningful shortage if none fit.
+            alternate, problem = plan_work(
+                basket, dishes, pickup, days, slots, validate
+            )
+            if not problem:
+                return alternate, None
+        return work, shortage
 
     work, reason = candidate(basket.pickup_date)
+    missing = Counter()
+    remaining = {}
+    for stock, _, balance in material_balances(work, stocks, days, incoming):
+        item = stock["id"]
+        missing[item] = max(missing[item], -balance)
+        remaining[item] = balance
+    ingredients = []
+    for stock in stocks:
+        item = stock["id"]
+        need = required[item]
+        available = remaining[item] + (need if work else 0)
+        ingredients.append(
+            {
+                "id": item,
+                "name": stock["name"],
+                "unit": stock["unit"],
+                "required": need,
+                "free": available,
+                "missing": max(missing[item], need - available),
+            }
+        )
+    has_stock = all(row["missing"] == 0 for row in ingredients)
     quote = digest(
         key,
         "quote",
@@ -406,7 +580,7 @@ def checkout(db, key, basket: Basket, start, *, commit=False):
         "other_dates": [
             slot["date"]
             for slot in days
-            if has_stock
+            if (has_stock or incoming)
             and slot["date"] != basket.pickup_date
             and not candidate(slot["date"])[1]
         ],
@@ -454,7 +628,9 @@ def checkout(db, key, basket: Basket, start, *, commit=False):
     )
     db.add(order)
     db.flush()
-    db.add_all(ProductionWork(order_id=order.id, **task) for task in work)
+    for task in work:
+        fields = {k: v for k, v in task.items() if k not in ("start_hour", "end_hour")}
+        db.add(ProductionWork(order_id=order.id, **fields))
     db.add_all(OrderLine(order_id=order.id, **line) for line in snapshots)
     db.add_all(
         Reservation(order_id=order.id, ingredient_id=item, amount=amount)
@@ -507,6 +683,11 @@ def change_stage(
                 continue
             for item, amount in task.materials.items():
                 stock = db.get(Inventory, int(item))
+                if stock.on_hand < amount:
+                    raise HTTPException(
+                        409,
+                        f"Insufficient physical stock. Receive {db.get(Ingredient, int(item)).name} before preparing.",
+                    )
                 stock.on_hand -= amount
                 db.add(
                     Movement(

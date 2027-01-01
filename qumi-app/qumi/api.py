@@ -3,10 +3,10 @@ from collections import Counter
 from contextlib import asynccontextmanager
 from datetime import date
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -31,6 +31,14 @@ from .db import (
     read_key,
     transaction,
 )
+from .deliveries import (
+    DeliveryInput,
+    ReceiptInput,
+    cancel_delivery,
+    deliveries,
+    receive_delivery,
+    schedule_delivery,
+)
 from .intake import Message, interpret
 from .orders import (
     MAX_STOCK,
@@ -40,14 +48,26 @@ from .orders import (
     Input,
     Label,
     PositiveID,
+    capacity_slots,
     change_stage,
     check_day,
     checkout,
     inventory,
     menu,
     order_list,
+    projection_problem,
+    save_slot,
     schedule,
+    slot_totals,
     today,
+)
+from .payments import (
+    PaymentInput,
+    RefundInput,
+    apply_event,
+    record_payment,
+    record_refund,
+    signed_payload,
 )
 from .planner import monday
 
@@ -91,7 +111,14 @@ class WeekInput(Input):
     units: int = Field(strict=True, ge=0, le=70000)
 
 
+class SlotInput(DayInput):
+    production_date: date
+    start_hour: int = Field(strict=True, ge=0, le=23)
+    end_hour: int = Field(strict=True, ge=1, le=24)
+
+
 class SettingsInput(Input):
+    allow_expected_deliveries: bool | None = Field(default=None, strict=True)
     name: Label
     default_capacity: int = Field(strict=True, ge=0, le=10000)
 
@@ -123,7 +150,10 @@ def create_app(url=None, key=None):
 
     @app.middleware("http")
     async def check_origin(request: Request, call_next):
-        if request.method != "GET":
+        webhook = request.method == "POST" and request.url.path.startswith(
+            "/api/webhooks/payments/"
+        )
+        if request.method != "GET" and not webhook:
             origin = request.headers.get("origin")
             if (
                 origin and origin != str(request.base_url).rstrip("/")
@@ -162,6 +192,10 @@ def create_app(url=None, key=None):
             shop = db.get(Shop, 1)
             return {
                 "name": shop.name,
+                "allow_expected_deliveries": shop.allow_expected_deliveries,
+                "deliveries": deliveries(db),
+                "slots": capacity_slots(db, start),
+                "shortfall": projection_problem(db, start),
                 "default_capacity": shop.default_capacity,
                 "schedule": schedule(db, start),
                 "inventory": inventory(db, start),
@@ -192,12 +226,54 @@ def create_app(url=None, key=None):
                 db, order_id, data.action, data.production_date, today()
             )
 
+    @app.post("/api/orders/{order_id}/payments")
+    def payment(order_id: int, data: PaymentInput):
+        with session(write=True) as db:
+            return record_payment(db, app.state.key, order_id, data)
+
+    @app.post("/api/payments/{payment_id}/refunds")
+    def refund(payment_id: int, data: RefundInput):
+        with session(write=True) as db:
+            return record_refund(db, app.state.key, payment_id, data)
+
+    @app.post("/api/webhooks/payments/{provider}")
+    def webhook(provider: str, signed: Annotated[tuple, Depends(signed_payload)]):
+        with session(write=True) as db:
+            return apply_event(db, app.state.key, provider, *signed)
+
+    @app.get("/api/deliveries")
+    def list_deliveries():
+        with session() as db:
+            return deliveries(db)
+
+    @app.post("/api/deliveries")
+    def expected(data: DeliveryInput):
+        with session(write=True) as db:
+            return schedule_delivery(db, data, today())
+
+    @app.post("/api/deliveries/{delivery_id}/receive")
+    def receive(delivery_id: int, data: ReceiptInput):
+        with session(write=True) as db:
+            return receive_delivery(db, delivery_id, data, today())
+
+    @app.post("/api/deliveries/{delivery_id}/cancel")
+    def cancel_expected(delivery_id: int):
+        with session(write=True) as db:
+            return cancel_delivery(db, delivery_id, today())
+
+    @app.put("/api/capacity-slots")
+    def set_slot(data: SlotInput):
+        with session(write=True) as db:
+            return save_slot(db, today(), data)
+
     @app.put("/api/capacity/{day}")
     def set_capacity(day: date, data: DayInput):
         with session(write=True) as db:
             start = today()
             check_day(day, start)
             slot = next(item for item in schedule(db, start) if item["date"] == day)
+            if data.units < slot_totals(db, start)[day]:
+                raise HTTPException(409, "Reduce the finishing slots first.")
             if data.units < slot["used"]:
                 raise HTTPException(
                     409, "The new limit would be below already booked work."
@@ -224,15 +300,26 @@ def create_app(url=None, key=None):
     @app.put("/api/shop")
     def settings(data: SettingsInput):
         with session(write=True) as db:
+            start = today()
+            allocated = slot_totals(db, start)
             if any(
-                day["used"] > data.default_capacity and not day["custom"]
-                for day in schedule(db, today())
+                max(day["used"], allocated[day["date"]]) > data.default_capacity
+                and not day["custom"]
+                for day in schedule(db, start)
             ):
                 raise HTTPException(
                     409,
                     "A day already has more work than that limit. Set its own limit first.",
                 )
             shop = db.get(Shop, 1)
+            if data.allow_expected_deliveries is not None:
+                disabling = (
+                    shop.allow_expected_deliveries
+                    and not data.allow_expected_deliveries
+                )
+                shop.allow_expected_deliveries = data.allow_expected_deliveries
+                if disabling and (problem := projection_problem(db, start)):
+                    raise HTTPException(409, problem)
             shop.name = data.name
             shop.default_capacity = data.default_capacity
         return {"saved": True}
@@ -275,16 +362,15 @@ def create_app(url=None, key=None):
             stock = db.get(Inventory, data.ingredient_id)
             if not stock:
                 raise HTTPException(404, "Ingredient unavailable.")
-            row = next(
-                item
-                for item in inventory(db, today())
-                if item["id"] == data.ingredient_id
-            )
-            if row["free"] + data.amount < 0 or stock.on_hand + data.amount > MAX_STOCK:
+            if not 0 <= stock.on_hand + data.amount <= MAX_STOCK:
                 raise HTTPException(
                     409, "Keep physical stock within range and above existing holds."
                 )
             stock.on_hand += data.amount
+            if data.amount < 0 and (
+                problem := projection_problem(db, today(), {stock.ingredient_id})
+            ):
+                raise HTTPException(409, problem)
             entry = Movement(
                 ingredient_id=stock.ingredient_id,
                 amount=data.amount,

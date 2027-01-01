@@ -1,55 +1,11 @@
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import timedelta
 from uuid import uuid4
 
-import pytest
-from fastapi.testclient import TestClient
+from helpers import START, basket, eggs, place, preview, stage, state
 from sqlalchemy import inspect
 
 from qumi import api
-from qumi.api import create_app
-
-START = date(2027, 1, 30)
-
-
-@pytest.fixture
-def desk(tmp_path, monkeypatch):
-    monkeypatch.setattr(api, "today", lambda: START)
-    app = create_app(f"sqlite:///{tmp_path / 'desk.db'}", b"demo-business-key")
-    with TestClient(app, headers={"X-Qumi": "1"}) as client:
-        yield client
-
-
-def basket(day=1, qty=1, phone="9876543210", dish_id=1, **extra):
-    return dict(
-        name="Mira",
-        phone=phone,
-        pickup_date=(START + timedelta(days=day)).isoformat(),
-        request_key=str(uuid4()),
-        items=[{"dish_id": dish_id, "quantity": qty}],
-        **extra,
-    )
-
-
-def preview(client, payload):
-    return client.post("/api/preview", json=payload).raise_for_status().json()
-
-
-def place(client, payload, **extra):
-    plan = preview(client, payload)
-    return client.post("/api/orders", json={**payload, "quote": plan["quote"], **extra})
-
-
-def state(client):
-    return client.get("/api/desk").raise_for_status().json()
-
-
-def eggs(client):
-    return next(row for row in state(client)["inventory"] if row["name"] == "Eggs")
-
-
-def stage(client, order, action):
-    return client.post(f"/api/orders/{order}/stage", json={"action": action})
 
 
 def test_customer_identity_replay_and_deliberate_repeat(desk, tmp_path):
@@ -75,7 +31,8 @@ def test_customer_identity_replay_and_deliberate_repeat(desk, tmp_path):
     assert order["id"] != first["id"] and order["repeat_of"] == first["id"]
     assert place(desk, basket(), repeat_of=first["id"]).status_code == 409
     assert len(state(desk)["orders"]) == 3
-    assert b"9876543210" not in (tmp_path / "desk.db").read_bytes()
+    if desk.app.state.engine.dialect.name == "sqlite":
+        assert b"9876543210" not in (tmp_path / "desk.db").read_bytes()
     assert (
         desk.post("/api/preview", json=basket(phone="bogus number")).status_code == 422
     )

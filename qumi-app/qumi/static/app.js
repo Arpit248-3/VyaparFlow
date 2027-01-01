@@ -67,11 +67,17 @@ $('#modal-form').onsubmit = async event => {
 
 async function refresh() {
   data = await api('desk')
+  // An already running server may still have the earlier API until restart.
+  const legacy = data.slots === undefined
+  data.slots ??= []
+  data.deliveries ??= []
+  $('#edit-slots').hidden = legacy
+  data.legacy = legacy
   if (selected === undefined) selected = data.schedule[0].date
   if (!data.schedule.some(day => day.date === selected)) selected = null
   $('#shop span').textContent = data.name
   $('#today').textContent = dateText(data.schedule[0].date, {weekday:'long',day:'numeric',month:'long',year:'numeric'}) + ' · India'
-  $('#status').textContent = ''
+  $('#status').textContent = legacy ? 'Restart Qumi to enable payments, deliveries and finishing slots.' : data.shortfall || ''
   renderDays()
   renderLines()
   renderPage()
@@ -91,7 +97,14 @@ all('nav button').forEach(button => button.onclick = () => {
   refresh().catch(showError)
 })
 
+const hours = slot => slot.start_hour == null ? '' : ` · ${slot.start_hour}:00–${slot.end_hour}:00`
+const daySlots = () => data.slots.filter(slot => slot.production_date === selected)
 function renderDays() {
+  const windows = daySlots()
+  const current = Number($('#window').value)
+  $('#window-label').hidden = !windows.length
+  $('#window').innerHTML = '<option value="">First available slot</option>' +
+    windows.map(slot => option(slot.id, hours(slot).slice(3) + ' · ' + slot.free + ' free',current)).join('')
   $('#days').innerHTML = data.schedule.map((day, index) => {
     const name = index === 0 ? 'Today' : dateText(day.date, { weekday:'short' })
     const percent = day.limit ? Math.max(0, day.free) / day.limit * 100 : 0
@@ -180,14 +193,14 @@ function renderLive() {
   let shortages = 0
   for (const [id, need] of needs) {
     const row = stockById(id)
-    if (need > row.free) {
+    if (!data.allow_expected_deliveries && need > row.free) {
       shortages++
       alerts.push(`Restock ${quantity(need - row.free, row.unit)} of ${escape(row.name)}.`)
     }
   }
   $('#live').innerHTML = !total ? '' : `<div class="stats">
     <span>${icon('clock-3')}${units} time units</span>
-    <span>${icon('boxes')}${shortages ? 'Stock short' : 'Ingredients available'}</span></div>
+    <span>${icon('boxes')}${data.allow_expected_deliveries ? 'Review to check dated supply' : shortages ? 'Stock short' : 'Ingredients available'}</span></div>
     ${alerts.length ? `<div class="warn">${alerts.join('<br>')}</div>` : ''}`
 }
 
@@ -201,6 +214,7 @@ function stopReading() {
 function clearDraft() {
   stopReading()
   $('#draft').reset()
+  $('#window').value = ''
   $('#source').closest('details').open = false
   requestKey = uuid()
   selected = data.schedule[0].date
@@ -295,7 +309,7 @@ function review(plan, basket) {
   const alternatives = blocked && plan.other_dates.length
     ? `<p>Available pickup dates · ${plan.other_dates.map(day => dateText(day)).join(', ')}</p>` : ''
   const work = plan.work.length ? `<div class="breakdown"><h3>Production schedule</h3>
-    ${plan.work.map(task => `<div class="row"><span>${dateText(task.production_date)} ·
+    ${plan.work.map(task => `<div class="row"><span>${dateText(task.production_date)}${hours(task)} ·
        ${escape(plan.items.find(item => item.dish_id === task.dish_id).dish_name)} · ${task.stage === 'prep' ? 'Prep' : 'Finish'}</span>
        <span>${task.units} units</span></div>`).join('')}</div>` : ''
   modal(title, `<div class="summary"><strong>${escape(basket.name)} · ${dateText(basket.pickup_date)} · ${money(plan.total_paise)}</strong>
@@ -324,6 +338,7 @@ $('#draft').onsubmit = async event => {
   if (!selected) return showError(new Error('Choose a pickup date to continue.'))
   const basket = {
     name:$('#name').value.trim(), phone:$('#phone').value.trim(), source_id:$('#source').value.trim(),
+    slot_id:Number($('#window').value) || undefined,
     notes:$('#notes').value.trim(), pickup_date:selected, items:structuredClone(items), request_key:requestKey
   }
   $('#check').disabled = true
@@ -345,8 +360,9 @@ async function save(path, payload, method = 'POST') {
 $('#shop').onclick = () => {
   modal('Shop settings', `<label>Business name<input id="shop-name" required maxlength="80" value="${escape(data.name)}"></label>
     <label>Default time units per day<input type="number" min="0" max="10000" id="default" value="${data.default_capacity}" required></label>
-    <p>Custom daily limits take priority. Days follow India time.</p>`,
-    'Save settings', () => save('shop',{name:$('#shop-name').value,default_capacity:Number($('#default').value)},'PUT'))
+    <label class="switch" ${data.legacy ? 'hidden' : ''}><input id="expected" type="checkbox" ${data.allow_expected_deliveries ? 'checked' : ''}>Count scheduled deliveries from their expected date</label>
+    <p>Physical stock is still required to complete work. Custom daily limits take priority. Days follow India time.</p>`,
+    'Save settings', () => save('shop',{allow_expected_deliveries:data.legacy ? undefined : $('#expected').checked,name:$('#shop-name').value,default_capacity:Number($('#default').value)},'PUT'))
 }
 
 $('#limit').onclick = () => {
@@ -385,12 +401,17 @@ function renderOrders() {
         <p>${dateText(order.pickup_date)} · ${order.time_units} time units · Customer ${order.customer_ref}
         ${order.repeat_of ? ' · Repeat of '+orderNo(order.repeat_of) : ''}</p>
         <div class="row"><p>${order.items.map(line => line.quantity+' × '+escape(line.name)).join(', ')}</p><strong>${money(order.total_paise)}</strong></div>
+        ${data.legacy ? '' : `<p>Paid ${money(order.paid_paise)} · Pending ${money(order.pending_paise)} · Refunded ${money(order.refunded_paise)} · Due ${money(order.balance_due_paise)}</p>`}
         ${order.notes ? `<p>${escape(order.notes)}</p>` : ''}
         <div class="breakdown">${order.work.map(task =>
-          `<p>${dateText(task.date)} · ${escape(order.items.find(item => item.dish_id === task.dish_id).name)} ·
+          `<p>${dateText(task.date)}${hours(task)} · ${escape(order.items.find(item => item.dish_id === task.dish_id).name)} ·
           ${task.stage === 'prep' ? 'Prep' : 'Finish'} · ${task.units} units ${task.complete ? '· Done' : ''}</p>`
         ).join('')}</div>
         <div class="actions">
+          ${order.status !== 'cancelled' && order.total_paise > order.paid_paise + order.pending_paise ?
+            `<button class="link" data-id="${order.id}" data-action="payment">Record payment</button>` : ''}
+          ${!started && order.payments?.some(p => p.refundable_paise) ?
+            `<button class="link" data-id="${order.id}" data-action="refund">Record refund</button>` : ''}
           ${actions.map(action => `<button data-action="${action}" data-id="${order.id}" class="${action === 'cancel' ? 'danger' : 'secondary'}">${names[action]}</button>`).join('')}
           <button class="link" data-action="reply" data-id="${order.id}">${icon('copy')}Customer reply</button>
         </div></article>`
@@ -402,6 +423,7 @@ function renderOrders() {
   all('#orders [data-action]').forEach(button => button.onclick = () => {
     const action = button.dataset.action
     const order = data.orders.find(row => row.id === Number(button.dataset.id))
+    if (action === 'payment' || action === 'refund') return recordMoney(order,action)
     if (action === 'reply') return receipt({order,replayed:true})
     const production_date = action === 'prepare' ? order.work.find(task => !task.complete)?.date : undefined
     const explanation = {
@@ -434,15 +456,19 @@ function renderInventory() {
     <div class="card table-card"><table>
       <thead><tr><th>Ingredient</th><th>On hand</th><th>Reserved</th><th>Free to use</th><th>Adjust stock</th></tr></thead>
       <tbody>${rows.map(row => `<tr><td>${escape(row.name)}</td><td>${quantity(row.on_hand,row.unit)}</td>
-        <td>${quantity(row.held,row.unit)}</td><td class="${row.free === 0 ? 'short' : ''}"><strong>${quantity(row.free,row.unit)}</strong></td>
+        <td>${quantity(row.held,row.unit)}</td><td class="${row.free <= 0 ? 'short' : ''}"><strong>${quantity(row.free,row.unit)}</strong></td>
         <td><button data-stock="${row.id}" class="link">${icon('plus')}Adjust</button></td></tr>`).join('')}</tbody>
     </table></div>
+    <div class="row subhead"><h2>Supplier deliveries</h2><button class="link" id="schedule-delivery">Schedule delivery</button></div>
+    <div id="deliveries" class="list"></div>
     <h2 class="subhead">Reserved by production date</h2>
     <div class="card table-card"><table>
       <thead><tr><th>Ingredient</th><th>Overdue</th>${data.schedule.map(day=>`<th>${dateText(day.date)}</th>`).join('')}</tr></thead>
       <tbody>${rows.map(row=>`<tr><td>${escape(row.name)} (${unitName(row.unit)})</td>
         ${[row.overdue,...row.days].map(count=>`<td>${count ? count/factor(row.unit) : '—'}</td>`).join('')}</tr>`).join('')}</tbody>
     </table></div>`
+  $('#schedule-delivery').closest('.subhead').hidden = data.legacy
+  if (!data.legacy) renderDeliveries()
   $('#new-stock').onclick = () => {
     modal('New ingredient', `<label>Ingredient name<input required maxlength="80" id="ingredient-name"></label>
       <div class="pair"><label>Measure in<select id="unit"><option value="mg">Grams (g)</option>
@@ -464,6 +490,100 @@ function renderInventory() {
         reason:$('#reason').value,request_key:key
       }))
   })
+}
+
+$('#edit-slots').onclick = () => {
+  if (!selected) return showError(new Error('Select a production date first.'))
+  const slots = daySlots()
+  modal('Finishing slots · '+dateText(selected), `
+    <p>Use whole hours in India time. Each order needs one slot for all finishing work. Prep keeps its daily schedule.</p>
+    ${slots.map(s => `<button type="button" class="link" data-window="${s.id}">Edit${hours(s)} · ${s.used} of ${s.units} booked</button>`).join('')}
+    <div class="pair">
+      <label>Start hour<input id="from-hour" type="number" required min="0" max="23" value="9"></label>
+      <label>End hour<input id="to-hour" type="number" required min="1" max="24" value="12"></label>
+    </div>
+    <label>Finishing units<input id="slot-units" type="number" required min="0" max="10000" value="6"></label>
+    <p>Matching hours update an existing slot. Zero closes that slot.</p>`,
+    'Save slot', () => save('capacity-slots', {
+      production_date:selected, start_hour:Number($('#from-hour').value),
+      end_hour:Number($('#to-hour').value), units:Number($('#slot-units').value)
+    }, 'PUT'))
+  all('[data-window]').forEach(button => button.onclick = () => {
+    const slot = slots.find(s => s.id === Number(button.dataset.window))
+    $('#from-hour').value = slot.start_hour
+    $('#to-hour').value = slot.end_hour
+    $('#slot-units').value = slot.units
+  })
+}
+
+function recordMoney(order, action) {
+  const refund = action === 'refund'
+  const key = uuid()
+  const refundable = order.payments.filter(p => p.refundable_paise)
+  const amount = refund ? refundable[0].refundable_paise : order.total_paise - order.paid_paise - order.pending_paise
+  modal((refund ? 'Record refund ' : 'Record payment ')+orderNo(order.id), `
+    <p>Record money already ${refund ? 'returned to the customer' : 'received'}. Qumi does not transfer funds.</p>
+    ${refund ? `<label>Payment<select id="original-payment">${refundable.map(p =>
+      option(p.id, '#'+p.id+' · '+p.provider+' · '+money(p.refundable_paise)+' refundable')).join('')}</select></label>
+      <label>Reason<input id="refund-reason" maxlength="180" required></label>` : ''}
+    <label>Amount (₹)<input id="money-amount" inputmode="decimal" required value="${amount/100}"></label>
+    <label>Transaction reference (optional)<input id="txn" maxlength="180"></label>`,
+    'Record '+action, () => {
+      const fields = {request_key:key, amount_paise:scaled($('#money-amount').value,2)}
+      const ref = $('#txn').value.trim() || null
+      if (refund) return save('payments/'+$('#original-payment').value+'/refunds',{
+        ...fields, reason:$('#refund-reason').value, provider_refund_ref:ref,status:'processed'
+      })
+      return save('orders/'+order.id+'/payments',{...fields,provider_txn_ref:ref})
+    })
+  if (refund) $('#original-payment').onchange = event => {
+    $('#money-amount').value = refundable.find(p=>p.id === Number(event.target.value)).refundable_paise/100
+  }
+}
+
+function renderDeliveries() {
+  $('#deliveries').innerHTML = data.deliveries.map(d => `<article class="card order">
+    <div class="row"><h3>#${d.id} · ${escape(d.supplier_name)}</h3><span class="pill">${d.status}</span></div>
+    <p>Expected ${d.expected_date} · ${d.lines.map(line => {
+      const stock = stockById(line.ingredient_id)
+      const received = line.received_amount == null ? '' : ' → '+quantity(line.received_amount,stock.unit)+' received'
+      return escape(stock.name)+' '+quantity(line.expected_amount,stock.unit)+received
+    }).join(', ')}</p>
+    ${d.status === 'scheduled' ? `<div class="actions">
+      <button class="secondary" data-receive="${d.id}">Receive stock</button>
+      <button class="danger" data-cancel-delivery="${d.id}">Cancel delivery</button></div>` : ''}
+    </article>`).join('') || '<p>No deliveries scheduled.</p>'
+  $('#schedule-delivery').onclick = () => editDelivery()
+  all('[data-receive]').forEach(button => button.onclick = () =>
+    editDelivery(data.deliveries.find(d => d.id === Number(button.dataset.receive))))
+  all('[data-cancel-delivery]').forEach(button => button.onclick = () => {
+    const id = button.dataset.cancelDelivery
+    modal('Cancel delivery #'+id,'<p>Remove this supply from the booking forecast?</p>','Cancel delivery',
+      () => save('deliveries/'+id+'/cancel',{}))
+  })
+}
+
+function editDelivery(delivery) {
+  const key = uuid()
+  const lines = delivery?.lines || data.inventory.map(row=>({ingredient_id:row.id}))
+  modal(delivery ? 'Receive delivery #'+delivery.id : 'Schedule delivery', `
+    ${delivery ? '<p>Confirm actual amounts. Enter zero for anything missing.</p>' :
+      `<label>Supplier<input id="supplier" maxlength="80" required></label>
+       <label>Expected date<input type="date" id="arrival" min="${data.schedule[0].date}" required></label>
+       <p>Leave ingredients blank if they are not in this shipment.</p>`}
+    <div class="pair">${lines.map(line => {
+      const s = stockById(line.ingredient_id)
+      return `<label>${escape(s.name)} (${unitName(s.unit)})<input data-supply="${s.id}" inputmode="decimal"
+        ${delivery ? 'required' : ''} value="${delivery ? line.expected_amount/factor(s.unit) : ''}"></label>`
+    }).join('')}</div>`, delivery ? 'Confirm receipt' : 'Schedule delivery', () => {
+      const amounts = all('[data-supply]').filter(input=>input.value.trim()).map(input => {
+        const s = stockById(Number(input.dataset.supply))
+        return {ingredient_id:s.id,[delivery ? 'received_amount' : 'expected_amount']:baseAmount(input.value,s.unit)}
+      })
+      if (!amounts.length) throw new Error('Enter at least one ingredient amount.')
+      if (delivery) return save('deliveries/'+delivery.id+'/receive',{receipt_key:key,lines:amounts})
+      return save('deliveries',{request_key:key, supplier_name:$('#supplier').value,expected_date:$('#arrival').value,lines:amounts})
+    })
 }
 
 function renderMenu() {

@@ -14,7 +14,7 @@ The initial catalogue, stock levels and recipes are examples. To set up your sho
 
 1. The owner enters Mira’s number. The server normalizes it to E.164, assuming India for local numbers. It uses a shop-secret HMAC-SHA256 of the normalized number as `customers.id`. The same number with different spacing identifies Mira. A second Mira with another number receives another ID. A shared phone identifies one customer. Names remain display values. The desk displays a short reference and uses the complete ID internally.
 2. Mira asks for a chocolate truffle cake tomorrow. The owner checks the draft. The example recipe costs ₹850 and 6 time units, and requires 250 g flour, 40 g cocoa, 2 eggs, 5 g baking powder, 120 mL milk and 150 g sugar.
-3. For each ingredient, the server sums the recipe amount times the line quantity across all dishes. Available stock equals physical stock minus every active hold. Given 30 g of free cocoa, this order needs a 10 g restock. The desk blocks confirmation until enough stock is available.
+3. For each ingredient, the server sums the recipe amount times the line quantity across all dishes. By default, available stock equals physical stock minus every active hold. Given 30 g of free cocoa, this order needs a 10 g restock. The desk blocks confirmation until enough stock is available.
 4. Qumi assigns work by production date. By default each day has 24 units and each Monday–Sunday week has 120. The owner can override either limit in **Production capacity**. In **Recipes**, set booking notice, the advance prep window, minimum days between prep and finish, prep units, and each ingredient's stage. The order review shows the resulting work dates and suggests other eligible pickup dates if capacity prevents the selected date.
 5. The owner confirms. The server takes a write lock, repeats the checks against current data and stores the customer, order, line snapshots and ingredient holds in one transaction. A price or recipe change invalidates the earlier quote. SQLite uses `BEGIN IMMEDIATE`. PostgreSQL locks the single shop row. This prevents two checkouts taking the last ingredient or time unit.
 6. In **Orders**, record completion for the earliest outstanding production date once it is due. Qumi deducts that date’s ingredients once and only marks the order prepared after all work is complete. Cancellation before production releases capacity and holds. Completed work still counts against the production date and week.
@@ -30,7 +30,31 @@ The initial catalogue, stock levels and recipes are examples. To set up your sho
 
 Use one unit per ingredient. Weigh a typical spoonful of each powder for your recipe. Different ingredients have different densities. Enter the measured grams for that ingredient. Whole-piece ingredients must be countable. For partial eggs, track a weighed egg mixture in grams. Money is integer paise.
 
-The rolling window includes today and the next seven calendar dates in Asia/Kolkata. Tomorrow and the seventh day compete for the same stock. The stock table shows quantities held on each production date and overdue holds. Qumi projects ingredient balances through the booking window, subtracting existing dated holds and the proposed demand. Holds persist until their work is completed or the order is cancelled. Restocks become available on receipt. No stock is assumed for a future delivery.
+The rolling window includes today and the next seven calendar dates in Asia/Kolkata. Tomorrow and the seventh day compete for the same stock. The stock table shows quantities held on each production date and overdue holds. Qumi projects ingredient balances through the booking window, subtracting existing dated holds and the proposed demand. Holds persist until their work is completed or the order is cancelled. Physical stock increases only on receipt. Future supply is excluded by default.
+
+## Deliveries and finishing slots
+
+Schedule each supplier shipment in **Inventory → Schedule delivery**. Enter the amounts expected for each ingredient. Record actual amounts once in **Receive stock**, including zero for missing items. Do not also post the delivery as a manual adjustment. A short shipment keeps the original holds and raises a dated shortage on the desk. Replenish or resolve the affected orders.
+
+With **Count scheduled deliveries** enabled in Shop settings, bookings may rely on a scheduled shipment from its expected date. At each production date, add that day's incoming stock, then subtract unfinished work and the draft's dated materials. The starting balance deducts overdue holds. A missed delivery stops contributing after its expected date. Even on the expected date, physical ingredients must be received before recording consumption. Removing supply, reducing physical stock or turning off forecasts cannot strand confirmed work. Receiving actual amounts always replaces the forecast, even for a short shipment.
+
+Use **Finishing slots** on a selected date for non-overlapping whole-hour windows in India time. Each order's finishing work fits in one chosen window or the earliest available window. Prep stays on the existing daily and weekly schedule. All work still counts toward both limits. Re-enter the same hours to edit a window. Zero closes that window. Previously booked work keeps its original dates and any assigned slot.
+
+## Recording payments and refunds
+
+**Orders** records money already exchanged. Qumi never transfers funds. Record a refund before any production work is marked complete. Cancelling an order releases its holds and leaves payment records intact. Record any actual refund separately. The order shows captured, pending and refunded amounts. The outstanding net balance is the order total less captures plus processed refunds, or zero for cancellations. The payment cap uses gross captures plus pending amounts, so refunds do not reopen the cap.
+
+- `POST /api/orders/{order_id}/payments` accepts a unique `request_key`, positive integer `amount_paise`, optional `provider`, `provider_txn_ref` and `status`. Manual entries default to captured and other providers default to pending.
+- `POST /api/payments/{payment_id}/refunds` accepts a fresh key, amount, `reason`, optional `provider_refund_ref` and `status`. Manual refunds default to processed. Provider refunds default to pending. Retry the same operation with its original key.
+- `POST /api/webhooks/payments/{provider}` accepts a Qumi event envelope. A provider adapter must sign the exact body with HMAC-SHA256, using `QUMI_WEBHOOK_SECRET` and sending lowercase hex in `X-Qumi-Signature`. Set a dedicated secret for integration. Local tests can fall back to the shop key. Never share the shop identity key. Only expose the webhook route through a trusted HTTPS adapter. The order desk remains local.
+
+Example event body
+
+```json
+{"provider_event_id":"evt_47","account_id":"default","event_type":"payment.captured","request_key":"attempt-7","provider_txn_ref":"txn_81","amount_paise":85000}
+```
+
+Supported events are `payment.captured`, `payment.failed` and `refund.processed`. For refunds use the refund request key and `provider_refund_ref`. Existing provider references can identify records without a request key. Reference values must be globally unique within their respective tables. Repeated events are scoped by provider, account and event ID. Changed payloads conflict. A late failure cannot reverse a capture. Conflicting final states require reconciliation.
 
 ## Storage
 
@@ -51,8 +75,14 @@ The default SQLite database is `data/qumi.db`. The identity secret is `data/iden
 | `orders` | Customer, pickup date, status, notes, retry keys and repeat linkage |
 | `order_lines` | Frozen dish names, prices, quantities and time costs |
 | `reservations` | Frozen order-wide ingredient totals. Incomplete production work carries the live holds |
-| `stock_movements` | Manual adjustments and ingredients consumed on preparation |
+| `stock_movements` | Manual adjustments, received quantities and ingredients consumed on preparation |
+| `payments` | Attempts, integer amounts, request keys and provider references per order |
+| `refunds` | Amounts and reasons linked to the original payment and order |
+| `payment_events` | Signed callback payloads, digests, scoped event IDs and processing times |
+| `stock_deliveries` | Expected supplier dates, lifecycle and receipt keys |
+| `stock_delivery_lines` | Expected and actual base units per ingredient |
+| `capacity_slots` | Optional finishing windows linked from production work |
 
-Existing orders are assigned to their original pickup date on the next startup. Existing recipes stay finish-only until the owner assigns prep work. Prep is scheduled as one batch per dish line and finishing stays on the pickup date. The booking window and lag are measured in local calendar days. The weekly limit tracks the week in which the work is scheduled.
+Startup adds missing columns and tables. Existing work stays intact. Only orders without production work are backfilled on the pickup date. Existing recipes stay finish-only until the owner assigns prep work. Prep is scheduled as one batch per dish line and finishing stays on the pickup date. The booking window and lag are measured in local calendar days. The weekly limit tracks the week in which the work is scheduled.
 
-See [database definitions](qumi/db.py), [order checks](qumi/orders.py), [message processing](qumi/intake.py), [API](qumi/api.py) and [tests](tests/test_desk.py). Run `uv run --locked pytest -q` for isolated SQLite checks.
+See [database definitions](qumi/db.py), [order checks](qumi/orders.py), [message processing](qumi/intake.py), [API](qumi/api.py) and [tests](tests/test_desk.py). Run `uv run --locked pytest -q` for isolated SQLite checks. Set `QUMI_TEST_POSTGRES_URL` to a disposable PostgreSQL database to run the same tests in a fresh schema per test. The test suite never uses the shop URL.
