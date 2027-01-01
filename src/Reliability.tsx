@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { SpeechEvaluation } from './SpeechEvaluation'
 import evidence from './reliability-recovery.json'
 import prior from './reliability-recovery-first.json'
 import challenge from './reliability-challenge.json'
@@ -60,6 +61,7 @@ export function Reliability({ speechStatus }: { speechStatus?: SpeechStatusItem[
         </li>)}
       </ul>
     </section>}
+    <SpeechEvaluation />
     <details>
       <summary>{t('Technical evidence')}</summary>
       <p>{t('The live run uses fixed fictional messages. These results cover those inputs only.')} </p>

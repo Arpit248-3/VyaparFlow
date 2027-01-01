@@ -1,0 +1,162 @@
+[
+  {
+    "file": "english-cake.wav",
+    "language": "English",
+    "hint": "en-IN",
+    "authorized": false,
+    "reference": "One kilogram chocolate cake tomorrow at five in the evening.",
+    "expected": {
+      "intent": "order",
+      "product": "cake-1",
+      "weight_kg": 1,
+      "quantity": 1,
+      "pickup_date": "tomorrow",
+      "pickup_time": "17:00"
+    }
+  },
+  {
+    "file": "hinglish-cake.wav",
+    "language": "Hinglish",
+    "hint": "hinglish",
+    "authorized": false,
+    "reference": "Didi kal evening five baje one kg chocolate cake chahiye.",
+    "expected": {
+      "intent": "order",
+      "product": "cake-1",
+      "weight_kg": 1,
+      "quantity": 1,
+      "pickup_date": "tomorrow",
+      "pickup_time": "17:00"
+    }
+  },
+  {
+    "file": "hindi-cake.wav",
+    "language": "Hindi",
+    "hint": "hi-IN",
+    "authorized": false,
+    "reference": "मुझे कल शाम पाँच बजे एक किलो चॉकलेट केक चाहिए।",
+    "expected": {
+      "intent": "order",
+      "product": "cake-1",
+      "weight_kg": 1,
+      "quantity": 1,
+      "pickup_date": "tomorrow",
+      "pickup_time": "17:00"
+    }
+  },
+  {
+    "file": "kannada-cake.wav",
+    "language": "Kannada",
+    "hint": "kn-IN",
+    "authorized": false,
+    "reference": "ನಾಳೆ ಸಂಜೆ ಐದು ಗಂಟೆಗೆ ಒಂದು ಕೆಜಿ ಚಾಕೊಲೇಟ್ ಕೇಕ್ ಬೇಕು.",
+    "expected": {
+      "intent": "order",
+      "product": "cake-1",
+      "weight_kg": 1,
+      "quantity": 1,
+      "pickup_date": "tomorrow",
+      "pickup_time": "17:00"
+    }
+  },
+  {
+    "file": "tamil-cake.wav",
+    "language": "Tamil",
+    "hint": "ta-IN",
+    "authorized": false,
+    "reference": "நாளை மாலை ஐந்து மணிக்கு ஒரு கிலோ சாக்லேட் கேக் வேண்டும்.",
+    "expected": {
+      "intent": "order",
+      "product": "cake-1",
+      "weight_kg": 1,
+      "quantity": 1,
+      "pickup_date": "tomorrow",
+      "pickup_time": "17:00"
+    }
+  },
+  {
+    "file": "telugu-cake.wav",
+    "language": "Telugu",
+    "hint": "te-IN",
+    "authorized": false,
+    "reference": "రేపు సాయంత్రం ఐదు గంటలకు ఒక కిలో చాక్లెట్ కేక్ కావాలి.",
+    "expected": {
+      "intent": "order",
+      "product": "cake-1",
+      "weight_kg": 1,
+      "quantity": 1,
+      "pickup_date": "tomorrow",
+      "pickup_time": "17:00"
+    }
+  },
+  {
+    "file": "bengali-cake.wav",
+    "language": "Bengali",
+    "hint": "bn-IN",
+    "authorized": false,
+    "reference": "আগামীকাল বিকেল পাঁচটায় এক কেজি চকলেট কেক চাই।",
+    "expected": {
+      "intent": "order",
+      "product": "cake-1",
+      "weight_kg": 1,
+      "quantity": 1,
+      "pickup_date": "tomorrow",
+      "pickup_time": "17:00"
+    }
+  },
+  {
+    "file": "marathi-cake.wav",
+    "language": "Marathi",
+    "hint": "mr-IN",
+    "authorized": false,
+    "reference": "मला उद्या संध्याकाळी पाच वाजता एक किलो चॉकलेट केक हवा आहे.",
+    "expected": {
+      "intent": "order",
+      "product": "cake-1",
+      "weight_kg": 1,
+      "quantity": 1,
+      "pickup_date": "tomorrow",
+      "pickup_time": "17:00"
+    }
+  },
+  {
+    "file": "ambiguous-quantity.wav",
+    "language": "Hinglish",
+    "hint": "hinglish",
+    "authorized": false,
+    "reference": "Do ya teen cupcakes",
+    "expected": "CLARIFICATION_REQUIRED"
+  },
+  {
+    "file": "half-kilo.wav",
+    "language": "Hinglish",
+    "hint": "hinglish",
+    "authorized": false,
+    "reference": "Dedh kilo",
+    "expected": "Confirm variant is 1.5 kg"
+  },
+  {
+    "file": "amount.wav",
+    "language": "Hinglish",
+    "hint": "hinglish",
+    "authorized": false,
+    "reference": "Paanch sau rupaye",
+    "expected": "Verify amount is 50000 paise"
+  },
+  {
+    "file": "clock.wav",
+    "language": "Hinglish",
+    "hint": "hinglish",
+    "authorized": false,
+    "reference": "Aaj shaam paanch baje",
+    "expected": "Resolve today at 17:00 IST"
+  },
+  {
+    "file": "cancel.wav",
+    "language": "Hinglish",
+    "hint": "hinglish",
+    "authorized": false,
+    "reference": "Kal ka order cancel kar do",
+    "expected": "Clarify the order to cancel when several match"
+  }
+]
