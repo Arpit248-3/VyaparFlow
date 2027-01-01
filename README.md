@@ -1,0 +1,201 @@
+# VyaparFlow
+
+**Local-First AI Order, Kitchen, Inventory & Payment Workbench for Indian Home Bakeries**  
+Bengaluru, India · INR (`₹`) · IST (`Asia/Kolkata`, UTC+05:30) · Schema Revision `0011`
+
+> **Release Status:** **LOCAL RELEASE READY & PERMANENT FEATURE FREEZE (`127.0.0.1`).**  
+> **Safety Notice:** All payment flows run strictly in `LOCAL_SIMULATED_MOCK` or `RAZORPAY_TEST_MODE` (`rzp_live_` credentials are hard-rejected by configuration). Regional-language speech accuracy (`Hindi`, `Hinglish`, `Kannada`, `Tamil`, `Telugu`), physical microphone testing, native-speaker review, hosted deployment, independent baker interviews, and demo video recording remain **`PENDING`** (see [Known Limitations](#22-known-limitations)).
+
+---
+
+## 1. Project Introduction
+
+VyaparFlow turns messy multilingual customer chats (English, Hindi, Hinglish, Kannada, Tamil, Telugu) and voice notes into structured, owner-approved bakery orders—without ever letting an LLM mutate inventory, prices, pickup schedules, or payment balances unguarded.
+
+## 2. Problem Statement
+
+Indian home bakeries and micro-patisseries run almost entirely on WhatsApp chats, phone voice notes, manual UPI screenshots, and notebooks. Common daily failures include:
+- Ambiguous quantities (`"do ya teen cupcakes"`, `"2-3"`), half-specified Indian timings (`"aaj evening 5 baje"`, `"kal shaam"`), and contradictory revisions buried in long chat threads.
+- Unchecked stock promises (accepting cupcake orders when liner/flour stock is committed to earlier pickups) and overwritten customizations (`Happy Birthday Aarav` lost during weight edits).
+- Mixed-up cash claims (`"Maine 500 advance bhej diya"`) treated as verified money before bank confirmation.
+
+## 3. Proposed Solution
+
+VyaparFlow pairs **advisory AI extraction** (`gemini-3.5-flash-lite` primary, optional `openai/gpt-oss-20b` fallback) and **speech transcription** (`whisper-large-v3-turbo` with Gemini fallback) with a **deterministic Python Business Validation & AI Quality Guardian engine** inside a strict human-in-the-loop approval boundary. AI proposes; deterministic Python checks catalogue prices, recipe BOMs, pickup capacity, and ambiguities in IST; **only explicit owner approval writes orders, stock reservations, and ledger movements**.
+
+## 4. Target Users
+
+- Solo cottage/home bakers and custom cake studios in India operating pre-order pickup slots in IST (`Asia/Kolkata`) with INR (`₹`) pricing and dietary/eggless constraints.
+
+## 5. Major Implemented Features
+
+- **11-Page Unified Operations Workspace (`13` navigation routes)** + collapsible sidebar (`240px` / `72px`, `[` shortcut, `localStorage` persistence, responsive mobile bottom dock & drawer): **Today**, **Intake**, **Inbox**, **Orders**, **Stock**, **Approvals**, **Catalogue**, **Kitchen**, **Customers**, **Payments**, **Reports**, **Reliability Lab**, and **Settings**.
+- **Balanced Dashboard & 5 WCAG AA Themes**: Live DB-computed KPI strip (including **Catalogue Readiness** showing makeable SKUs from live BOM stock), 7-day charts, Workspace Layout Switcher, and 5 accessible themes (`Saffron Patisserie`, `Berry Velvet`, `Emerald Bazaar`, `Royal Peacock`, `Midnight Ganache` — `>= 4.5:1` contrast verified in Vitest).
+- **Interactive Product Catalogue & Detail Drawer**: Search, category chips, `Available only` toggle, sort options, genuine bakery photos (`21/21` verified), live **Recipe Bill of Materials (BOM)** table with bottleneck highlight, **Allergen & Dietary Matrix**, order stats, and persistent CRUD.
+- **Deterministic IST Date Resolver & AI Quality Guardian (`backend/pickup.py`, `backend/guardian.py`)**: Resolves `aaj`/`kal`/`parso` + `subah`/`dopahar`/`shaam`/`raat`/`baje` in `Asia/Kolkata`, and flags `AMBIGUOUS_QUANTITY`, `AMBIGUOUS_DATETIME`, `UNCATEGORIZED_ITEM`, `PRICE_AUTHORITATIVE_DB`, `UNSUPPORTED_ALLERGEN_GUARANTEE`, `STOCK_SHORTAGE`, `PICKUP_CAPACITY_EXCEEDED`, `DUPLICATE_SUSPECTED`, `AMBIGUOUS_TARGET_ORDER`, and `POST_PREP_EDIT_BLOCKED`.
+- **Free WhatsApp Ingestion & Chat Export Parser (`backend/whatsapp.py`, `Inbox`)**:
+  - Official **Meta Cloud API Sandbox Webhook** (`GET` challenge, `POST` raw-body `X-Hub-Signature-256` HMAC-SHA256, `wamid` idempotency, BSUID/`@lid` customer linking, `.ogg` voice note download & transcription).
+  - Offline **WhatsApp `.txt`/`.zip` Archive Importer** (Android & iOS Indian date formats, multi-line continuations, `.opus` attachments, Zip-Slip protection).
+  - Opt-in dev **WAHA Bridge** (`WHATSAPP_UNOFFICIAL_BRIDGE_ENABLED=false` by default, HMAC-SHA512, unmistakable Terms-of-Service ban-risk warning).
+- **Razorpay Test Mode & Local Deterministic Simulator (`backend/razorpay_service.py`)**: Server-side integer paise calculation, `rzp_test_` validation (`rzp_live_` hard-rejected), Checkout & raw-body Webhook HMAC-SHA256 verification (distinct webhook secret + dual idempotency), Test Payment Links, full/partial captured-payment refunds, and a **Local Deterministic Simulator** running the exact same cryptographic path.
+- **Populated Demo Workspace & Guided Tour**: 21 SKUs across 20 distinct products, 40 fictional messages, 10 orders, 7 historical days, 5-step interactive tour, and confirmation-gated `POST /api/demo/reset` (disabled when `APP_ENV=production`).
+
+## 6. Unique Differentiators
+
+1. **Zero Autonomous Writes**: AI extraction cannot reserve stock, alter prices, cancel started prep, or credit verified cash; all state mutations happen atomically after owner decision.
+2. **Evidence-Linked Proposals**: Follow-up changes preserve untouched fields (pickup, cake inscription) and anchor every quote back to exact customer message substrings.
+3. **Honest Safety & Test Mode Framing**: Explicit separation of AI suggestions, unverified payment claims, simulated receipts, and `PENDING` regional WAV speech accuracy (historical `"Do Yatine"` failure preserved).
+
+## 7. Technology Stack
+
+- **Backend**: Python `3.12.10`, FastAPI (`>=0.135`), Uvicorn (`>=0.40`), SQLAlchemy `2.0`, Alembic (`>=1.18`, schema `0011`), Pydantic Settings `v2`, `httpx`, `psycopg[binary]`, SQLite (`vyaparflow.db`) & PostgreSQL `18.3` verified.
+- **Frontend**: React `19`, TypeScript `~5.9.3`, Vite `8.4.6`, Tailwind CSS `v4`, `lucide-react`, `@fontsource-variable/dm-sans`.
+- **Testing & Quality**: `pytest`, `hypothesis`, `@playwright/test` (Chromium), `vitest`, `ruff`, `eslint`, custom security/release scanner (`scripts/release_audit.py`).
+
+## 8. System Architecture Diagram
+
+```mermaid
+flowchart LR
+    UI["React 19 + TypeScript UI (11 Pages, 5 Themes)"] <-->|"JSON + HttpOnly Cookie + x-vyaparflow"| API["FastAPI Router Layer (127.0.0.1:8000)"]
+    WA["WhatsApp Inputs: Meta Cloud API / .txt-.zip Export / Opt-in WAHA"] -->|"HMAC-SHA256 / Zip-Slip Guard"| API
+    Voice["Browser Mic / Uploaded Audio / WA .ogg"] -->|"<= 1 MiB / <= 25 MiB"| STT["Whisper (temp=0, <224t prompt) + Gemini Fallback"]
+    STT -->|"Editable Transcript"| UI
+    API --> AI["Gemini / Groq Advisory Extraction"]
+    AI --> Guard["Python Pickup Resolver (IST) + AI Quality Guardian + Catalogue/Stock Check"]
+    Guard -->|"Draft Proposal + Flags"| Owner{"Explicit Owner Decision"}
+    Owner -->|"Atomic Lock + Replay Key"| DB[("SQLite (19 tables, 0011) / PostgreSQL 18.3")]
+    API --> RZP["Razorpay Test Mode / Local Simulator (HMAC-SHA256, rzp_live_ blocked)"]
+    RZP -->|"Signed /verify & /webhook"| DB
+```
+
+## 9. AI Interpretation Workflow
+
+1. **Server Clock Injection**: `backend/orders.py`, `backend/conversations.py`, and `backend/interpretation.py` share trusted `Asia/Kolkata` server reference timestamps via `finance.now()`.
+2. **Thread Context & Deduplication**: Recent messages (`94%` fuzzy similarity check -> `duplicate=True`), confirmed orders, and pending drafts are inspected cleanly without cross-contaminating other threads.
+3. **Structured Pydantic Extraction + Deterministic Validation**: Schema-validated output (`Extraction` / `Conversation`) passes through `backend/pickup.py` (`resolve_pickup`), `backend/review.py` (evidence & catalogue prices), and `backend/guardian.py` (9 safety rules) before reaching **Review** / **Approvals**.
+
+## 10. Whisper and Gemini Transcription Architecture
+
+- **Provider Routing (`SPEECH_PROVIDER=auto`)**: Groq `whisper-large-v3-turbo` (`temperature=0`) runs primary when configured; Gemini handles eligible transient failures (`GEMINI_SPEECH_FALLBACK=true`).
+- **Dynamic Prompt & Language Strategy**: Single-language clips pass ISO-639-1 hints (`hi`, `kn`, `ta`, `te`, `en`); **Hinglish (`Auto-detect`)** omits the language field so mixed speech is not forced into a single script. Active catalogue names + bakery terms form a concise `<224`-token prompt.
+- **Guardrails (`src/Voice.tsx`)**: Transcripts never auto-submit or mutate proposals; quantities, INR currency values, spoken alternatives (`do ya teen`, `2-3`, `Do Yatine`), customer names, and pickup timings highlight for explicit owner review. See [VOICE_ARCHITECTURE.md](docs/VOICE_ARCHITECTURE.md) and [PHASE_R05.md](docs/recovery/PHASE_R05.md).
+
+## 11. Human Approval Workflow
+
+Every intake path—typed text, edited voice transcript, Meta Cloud API message, or `.txt`/`.zip` archive row—lands as an editable `draft` proposal (`0` bookings, `0` reserved ingredients, `₹0` ledger effect). Only `POST /api/proposals/{id}/decision` with `{ action: "approve", version }` after passing price, stock, pickup notice/capacity, and ambiguity checks commits an `Order` + `Reservation` atomically. Post-preparation edits are rejected (`404`/`409`) and unstarted vs. consumed cancellations handle reservations and refund obligations separately.
+
+## 12. Database Architecture (`schema 0011`)
+
+SQLite (`vyaparflow.db`) and PostgreSQL share `19` tables (`alembic_version` + `18` application tables) managed strictly through Alembic migrations (`0001`–`0011`):
+- Core workflow: `workspaces`, `owner_sessions`, `threads`, `proposals`, `turns`, `orders`, `actions`, `request_budgets`
+- Catalogue, Stock & CRM: `products`, `ingredients`, `recipes`, `reservations`, `customers`
+- Payments & Webhooks: `payments`, `refunds`, `payment_webhook_events`
+- WhatsApp Ingestion: `workspace_channels`, `whatsapp_inbound_events`
+
+## 13. Application Screenshots
+
+| Overview — `Saffron Patisserie` (Expanded Sidebar) | Overview — `Emerald Bazaar` (Collapsed `72px` Rail) |
+|---|---|
+| ![Today Overview - Saffron Patisserie](docs/screenshots/today-saffron.png) | ![Today Overview - Emerald Bazaar](docs/screenshots/today-emerald.png) |
+
+| Catalogue Grid — `Berry Velvet` | Product Detail Drawer (BOM & Allergens) — `Midnight Ganache` |
+|---|---|
+| ![Catalogue Grid - Berry Velvet](docs/screenshots/catalogue-berry.png) | ![Product Detail Drawer - Midnight Ganache](docs/screenshots/drawer-midnight.png) |
+
+| WhatsApp Inbox & Uploader — `Royal Peacock` | Razorpay Test Simulator Modal | Mobile `390px` Responsive |
+|---|---|---|
+| ![WhatsApp Inbox - Royal Peacock](docs/screenshots/inbox-royal.png) | ![Razorpay Simulator Modal](docs/screenshots/razorpay-saffron.png) | ![Mobile 390px - Royal Peacock](docs/screenshots/mobile-royal.png) |
+
+## 14. Multilingual Capabilities and Verification Status
+
+| Capability | Status | Scope & Notes |
+|---|---|---|
+| **UI Localization** (`en`, `hi`, `kn`, `ta`, `te`) | **Verified automatically (`359` keys); native review pending** | Verified in `src/language.test.ts` (0 missing keys) and `tests/browser/phase5-features.spec.ts`. |
+| **Multilingual Text & IST Pickup Extraction** | **Verified locally & in 10-case `0011` live check** | Covers English, Devanagari Hindi, Hinglish, and supported Kannada/Tamil/Telugu keywords in `backend/pickup.py`. |
+| **Voice Provider Integration & English Synthetic Clip** | **Verified** | Groq Whisper + Gemini fallback + editable controls exercised on synthetic English audio & noisy variant. |
+| **Hinglish Quantity Ambiguity Safeguard** | **Safeguard implemented** | Triggers `CLARIFICATION_REQUIRED`; historical `"Do Yatine"` / `"Duolingo"` failure preserved verbatim. |
+| **Regional Speech Accuracy (`Hindi`, `Hinglish`, `Kannada`, `Tamil`, `Telugu`)** | **`PENDING`** | Requires authorized human WAV recordings run through `scripts/speech_evaluation.py .cache/multilingual --live`. |
+
+## 15. Exact Local Installation Instructions (Windows PowerShell)
+
+Prerequisites: Python `3.12`, [`uv`](https://docs.astral.sh/uv/), Node `>=24` (`v26.13.0` verified), npm (`11.20.0` verified).
+
+```powershell
+# From the repository root
+npm.cmd ci
+uv sync --locked --cache-dir .cache/uv --link-mode copy
+npx.cmd playwright install chromium
+Copy-Item .env.example .env
+```
+
+*(If running on Windows with Application Control restrictions on `.venv\Scripts\*.exe` wrappers, invoke Python modules directly via `.\.venv\Scripts\python.exe -m <module>`.)*
+
+## 16. Environment Variable Documentation
+
+Configure variables in `.env` (never commit `.env` or set server keys under `VITE_*` prefixes; see [`.env.example`](.env.example)):
+
+| Variable | Default / Example | Purpose |
+|---|---|---|
+| `APP_ENV` | `local` | Runtime environment (`local`, `test`, `production`) |
+| `DATABASE_URL` | `sqlite:///vyaparflow.db` | Primary DB connection (PostgreSQL required if `production`) |
+| `MIGRATION_DATABASE_URL` | *(commented)* | Direct DB URL for Alembic migrations when runtime uses pooler |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | *(empty)* / `gemini-3.5-flash-lite` | Optional Gemini key for text extraction & speech fallback |
+| `GROQ_FALLBACK_ENABLED`, `GROQ_API_KEY`, `GROQ_MODEL` | `false` / *(empty)* / `openai/gpt-oss-20b` | Groq text fallback and Whisper speech credentials |
+| `SPEECH_PROVIDER`, `WHISPER_MODEL`, `GEMINI_SPEECH_FALLBACK` | `auto` / `whisper-large-v3-turbo` / `true` | Speech transcription routing |
+| `MINIMUM_PICKUP_NOTICE_MINUTES` | `0` | Optional lead-time window enforced at pickup validation & approval |
+| `WHATSAPP_VERIFY_TOKEN`, `WHATSAPP_APP_SECRET`, `WHATSAPP_ACCESS_TOKEN`, `WHATSAPP_PHONE_NUMBER_ID`, `WHATSAPP_DEFAULT_WORKSPACE_ID` | *(empty)* | Optional official Meta WhatsApp Cloud API Sandbox settings |
+| `WHATSAPP_UNOFFICIAL_BRIDGE_ENABLED`, `WAHA_WEBHOOK_SECRET` | `false` / *(empty)* | Opt-in local dev-only WAHA scraper (disabled by default; throwaway test SIMs only) |
+| `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET`, `RAZORPAY_WEBHOOK_SECRET` | *(empty)* | Optional `rzp_test_` keys (`rzp_live_` rejected); falls back to Local Simulator when unset |
+
+## 17. Application Startup Commands (Windows PowerShell)
+
+**Option A — Unified launcher (migrations + FastAPI on `127.0.0.1:8000` + Vite on `127.0.0.1:5173`):**
+
+```powershell
+node scripts/start-local.mjs
+# or: npm.cmd run local
+```
+
+**Option B — Separate terminals:**
+
+```powershell
+# Terminal 1 (Backend)
+.\.venv\Scripts\Activate.ps1
+.\.venv\Scripts\python.exe -m alembic upgrade head
+.\.venv\Scripts\python.exe -m uvicorn backend.main:app --host 127.0.0.1 --port 8000 --no-access-log
+
+# Terminal 2 (Frontend)
+npm.cmd run dev -- --host 127.0.0.1 --port 5173
+```
+
+Health & readiness endpoints: `http://127.0.0.1:8000/api/health` (`{"status":"ok"}`), `http://127.0.0.1:8000/api/ready` (`{"status":"ready"}`), UI: `http://127.0.0.1:5173`.
+
+## 18. Sample Bakery Demonstration
+
+Select **Explore a sample week** on launch to load **Whisk & Bloom** (`21` catalogue items, `40` messages across `10` threads, `7` days of activity), follow the step-by-step **Golden Day** walkthrough in [QUICK_START_DEMO.md](docs/QUICK_START_DEMO.md), or click **Workspace tour** inside **Today**. Follow the `2:45` recording sequence in [DEMO_STORYBOARD.md](docs/DEMO_STORYBOARD.md).
+
+## 19. Latest Test Results (`schema 0011`)
+
+- **Backend Python (`.\.venv\Scripts\python.exe -m pytest tests/backend -q -p no:cacheprovider --basetemp .cache\pytest-run`)**: **`178 passed, 32 skipped, 0 failed`** (the `32` skipped tests are itemized with prerequisites & equivalent local coverage in [FINAL_LOCAL_AUDIT.md](docs/FINAL_LOCAL_AUDIT.md#review-of-all-32-skipped-backend-tests)).
+- **Frontend Unit (`npx vitest run`)**: **`5 passed, 0 failed`** (`3` test files).
+- **Playwright Chromium E2E (`npm.cmd run browser`)**: **`57 passed, 0 failed, 0 skipped`** (`1440x900`, `1024x768`, `390x844`, `320px`).
+- **Isolated PostgreSQL `18.3` + Deployment Smoke + Restart (`.\.venv\Scripts\python.exe scripts/postgres_audit.py --deployment-smoke --psycopg`)**: **`8 passed, 0 failed`** + loopback ASGI production smoke + cluster restart verification.
+- **Static & DB Integrity**: `ruff check .` (`0`), `npm.cmd run lint` (`0`), `npm.cmd run build` (`0`), `alembic check` (`0` at `0011`), `scripts/release_audit.py` (`0`), SQLite `PRAGMA integrity_check` (`ok`), `PRAGMA foreign_key_check` (`[]`).
+
+## 20. AI Evaluation Results
+
+Latest bounded live check on `schema 0011` (`gemini-3.5-flash-lite` + `openai/gpt-oss-20b`, fixed clock `2027-01-01T14:00:00+05:30`): `10/10` representative cases passed business safety & schema enforcement—including deterministic `"aaj evening 5 baje"` -> `2027-01-01T17:00`, follow-up modification preserving `Happy birthday Noor`, `"Do ya teen... kal evening"` flagged by Guardian (`AMBIGUOUS_QUANTITY`, `AMBIGUOUS_DATETIME`), unsupported nut-free + 20% discount flagged, and `6` cupcakes blocked at HTTP `409` due to `4` liners on hand. Full logs & preserved historical `24/24` + `21/21` runs: [AI_EVALUATION.md](docs/AI_EVALUATION.md).
+
+## 21. Security Safeguards
+
+Hashed SHA-256 `HttpOnly` / `SameSite=Strict` session cookies, `x-vyaparflow: 1` write CSRF guard, PostgreSQL/SQLite lock-based concurrency, webhook HMAC-SHA256 / SHA-512 raw-body signature verification, Zip-Slip upload defense, `1 MiB` audio / `1.5 MiB` API / `26 MiB` import body limits, hard rejection of `rzp_live_` payment keys, `0` npm production vulnerabilities (`npm audit --omit=dev`), and `0` Python dependency advisories across `41` `uv.lock` packages (`api.osv.dev` OSV batch check). Full review: [SECURITY_AUDIT.md](docs/SECURITY_AUDIT.md).
+
+## 22. Known Limitations
+
+- **No Real Banking or Live Money Movement**: Razorpay supports `RAZORPAY_TEST_MODE` (`rzp_test_`) and `LOCAL_SIMULATED_MOCK` only; real settlements, UPI payouts, and GST tax filing are out of scope.
+- **Pending Manual & External Gates**: Regional-language speech WAV accuracy (`hi`, `hinglish`, `kn`, `ta`, `te`), physical microphone testing, native-speaker review, independent baker interviews, demo video capture, live Meta WhatsApp phone webhook verification (`cloudflared`), and hosted Vercel + Neon deployment verification remain **`PENDING`** (see [KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) and [MANUAL_VERIFICATION.md](docs/MANUAL_VERIFICATION.md)).
+- **Unofficial WhatsApp Scrapers**: WAHA dev bridge stays disabled by default (`WHATSAPP_UNOFFICIAL_BRIDGE_ENABLED=false`) due to Meta Terms-of-Service ban risks.
+
+## 23. Future Scope
+
+Multi-user kitchen/staff roles and permissions, immutable end-of-day accounting snapshots, authorized hosted preview deployment ([DEPLOYMENT.md](docs/DEPLOYMENT.md)), physical phone field studies with native speakers, and verified delivery logistics integrations.
