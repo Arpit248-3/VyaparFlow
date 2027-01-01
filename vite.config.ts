@@ -18,7 +18,7 @@ export default defineConfig({
       ],
     },
     watch: { ignored: ['**/.cache/**'] },
-    proxy: { '/api': 'http://127.0.0.1:' + apiPort },
+    proxy: { '/api': { target: 'http://127.0.0.1:' + apiPort, ws: true } },
   },
   test: { include: ['src/**/*.test.ts'] },
 })

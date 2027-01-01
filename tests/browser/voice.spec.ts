@@ -276,6 +276,14 @@ test('hinglish voice selector shows currency and quantity guardrails while stayi
   expect(capturedBodies[0]?.language).toBe('hinglish')
   await expect(checks).toContainText('₹5000')
   const transcript = sheet.getByRole('textbox', { name: 'Transcript', exact: true })
+  await transcript.fill('che saat cupcakes')
+  await expect(sheet.getByRole('button', {name: '6', exact: true})).toBeVisible()
+  await sheet.getByRole('button', {name: '7', exact: true}).click()
+  await expect(transcript).toHaveValue('7 cupcakes')
+  await transcript.fill('chaar ya 5 cupcakes')
+  await expect(sheet.getByRole('button', {name: '4', exact: true})).toBeVisible()
+  await sheet.getByRole('button', {name: '5', exact: true}).click()
+  await expect(transcript).toHaveValue('5 cupcakes')
   await transcript.fill('2 cupcakes, ₹500 advance aaj evening 5 baje')
   await expect(sheet.getByRole('note', { name: 'Transcript checks' })).toContainText('₹500')
   await sheet.getByRole('button', { name: 'Use transcript' }).click()
@@ -285,4 +293,48 @@ test('hinglish voice selector shows currency and quantity guardrails while stayi
   await page.getByText('AI Reliability Lab', { exact: true }).click()
   await expect(page.locator('.r5-status-list')).toContainText('PENDING')
   await expect(page.locator('.r5-status-list')).toContainText('Regional-language speech accuracy')
+})
+
+test('Wispr stream shows interim text and keeps the final transcript editable', async ({ page }) => {
+  await page.addInitScript(() => {
+    navigator.mediaDevices.getUserMedia = async () => {
+      const context = new AudioContext()
+      const destination = context.createMediaStreamDestination()
+      const oscillator = context.createOscillator()
+      oscillator.connect(destination)
+      oscillator.start()
+      const stop = destination.stream.getTracks()[0].stop.bind(destination.stream.getTracks()[0])
+      destination.stream.getTracks()[0].stop = () => { stop(); void context.close() }
+      return destination.stream
+    }
+  })
+  await page.route('**/api/speech/status', route => route.fulfill({
+    json: {items: [], provider: 'Wispr Flow', streaming: true},
+  }))
+  await page.routeWebSocket('**/api/voice/stream?*', ws => {
+    ws.send(JSON.stringify({type: 'ready'}))
+    ws.onMessage(message => {
+      if (message === 'commit') {
+        ws.send(JSON.stringify({type: 'final', transcript: 'Two cakes', warnings: []}))
+      } else {
+        expect(typeof message).not.toBe('string')
+        expect(message.length).toBe(32000)
+        ws.send(JSON.stringify({type: 'partial', transcript: 'Two'}))
+      }
+    })
+  })
+  await page.goto('/')
+  await page.getByRole('button', {name: 'Start a fresh workspace'}).click()
+  const sheet = page.locator('.sheet')
+  await sheet.getByText('Voice input', {exact: true}).click()
+  await expect(sheet.getByText('Record up to 45 seconds', {exact: false})).toBeVisible()
+  await sheet.getByRole('button', {name: 'Record audio'}).click()
+  await expect(sheet.getByText('Interim transcript · Two')).toBeVisible()
+  await expect(sheet.locator('canvas.audio-waveform')).toBeVisible()
+  await sheet.getByRole('button', {name: 'Stop recording'}).click()
+  await expect(sheet.getByRole('textbox', {name: 'Transcript', exact: true})).toHaveValue('Two cakes')
+  await expect(sheet.getByLabel('Customer message')).toHaveValue('')
+  await sheet.getByRole('textbox', {name: 'Transcript', exact: true}).fill('Three cakes')
+  await sheet.getByRole('button', {name: 'Use transcript'}).click()
+  await expect(sheet.getByLabel('Customer message')).toHaveValue('Three cakes')
 })

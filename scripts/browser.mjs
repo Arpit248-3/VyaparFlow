@@ -17,6 +17,8 @@ const environment = {
   DATABASE_URL: 'sqlite:///' + join(directory, 'smoke.db').replaceAll('\\', '/'),
   GEMINI_API_KEY: '',
   GROQ_API_KEY: '',
+  WISPR_FLOW_API_KEY: '',
+  SPEECH_PROVIDER: 'auto',
   GROQ_FALLBACK_ENABLED: 'false',
 }
 environment.MIGRATION_DATABASE_URL = environment.DATABASE_URL
@@ -56,7 +58,7 @@ try {
   })
   await frontend.listen()
   const origin = 'http://127.0.0.1:' + frontend.httpServer.address().port
-  const tests = spawn(process.execPath, ['node_modules/@playwright/test/cli.js', 'test'], {
+  const tests = spawn(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', ...process.argv.slice(2)], {
     stdio: 'inherit', env: { ...process.env, VYAPARFLOW_TEST_ORIGIN: origin },
   })
   const [code] = await once(tests, 'exit')
