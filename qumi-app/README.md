@@ -2,6 +2,17 @@
 
 A local order desk for one shop. Paste an informal request, check the proposed dishes and date, then confirm the booking. Use **Orders** to prepare, fulfil or cancel. Copy a reply back to the customer’s existing chat. WhatsApp intake and sending are manual.
 
+## Qumi development credit
+
+[Himanshu Mankotia](https://github.com/HimanshuMankotia) built the Qumi bakery order desk and backend, including stock reservations, production scheduling, payment and refund records, supplier deliveries, owner-reviewed order changes, and the HTTP JSON handoff for the extraction service. Order changes preserve agreed terms for booked units and apply current menu terms to added units.
+
+- [Order desk, scheduling, and stock reservations](https://github.com/Arpit248-3/VyaparFlow/commit/a54640f)
+- [Booking model and database schema](https://github.com/Arpit248-3/VyaparFlow/commit/a5d2ec9)
+- [Ollama removal and scheduling tests](https://github.com/Arpit248-3/VyaparFlow/commit/a447a76)
+- [Payments, refunds, deliveries, and finishing slots](https://github.com/Arpit248-3/VyaparFlow/commit/dca1049)
+- [Reviewed order changes and booked terms](https://github.com/Arpit248-3/VyaparFlow/commit/b679ce7)
+- [JSON contract, examples, and inbox tests](https://github.com/Arpit248-3/VyaparFlow/commit/e2e76dc)
+
 ## Run on Windows
 
 Open [start.cmd](start.cmd) and visit [the order desk](http://127.0.0.1:8765). The launcher uses uv and Python 3.12 or 3.13. It loads its own locked environment. The app binds to this computer on port 8765. Use `QUMI_PORT` to choose another port. It assumes one trusted local owner and one database per business.
