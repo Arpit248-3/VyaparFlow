@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { ArrowRight, CalendarDays, CircleCheck, ClipboardList, Languages, Menu, RefreshCw } from 'lucide-react'
 import { ThemePicker } from './ThemePicker'
+import { ProductHero } from './ProductHero'
 import { checkConnection } from './connection'
 import { loadBakery, request, UnconfirmedWrite } from './bakery'
 import type { Bakery, Draft, Order } from './bakery'
@@ -221,7 +222,7 @@ function Workspace({ language, setLanguage }: { language: Locale; setLanguage: (
   }
 
   const mainClasses = [
-    bakery ? 'with-sidebar' : '',
+    bakery ? 'with-sidebar' : 'landing',
     bakery && sidebarCollapsed ? 'rail-collapsed' : '',
   ].filter(Boolean).join(' ')
 
@@ -273,38 +274,27 @@ function Workspace({ language, setLanguage }: { language: Locale; setLanguage: (
       <div className="feedback" aria-live="polite">{saved && !busy && <span><CircleCheck size={16} />{t('Saved')}</span>}</div>
       {busy && <p role="status">{t('Saving…')}</p>}
       {status !== 'ready' || !bakery ? (
-        <section className="welcome">
-          <img src={new URL('./bakery.webp', import.meta.url).href} alt="" width="900" height="1125" />
-          <div className="welcome-body">
-            <h2>{t('Your bakery orders, in one place.')}</h2>
-            <p className="connection" role="status">
-              {status === 'ready' && <CircleCheck size={17} aria-hidden="true" />}
-              {status === 'checking' && t('Connecting to your bakery…')}
-              {status === 'ready' && t('Bakery database connected.')}
-              {status === 'offline' && t('Could not connect to the bakery database.')}
-            </p>
-            {status === 'ready' && <>
-              <div className="welcome-choices">
-                <div>
-                  <button disabled={busy} aria-describedby="sample-choice" onClick={() => run(async () => {
-                    await request('/demo/sessions?sample_week=true', {})
-                  })}>{t('Explore a sample week')} <ArrowRight size={20} aria-hidden="true" /></button>
-                  <p id="sample-choice">{t('See a week of fictional orders, stock movements and verified mock payments.')}</p>
-                </div>
-                <div>
-                  <button className="quiet" disabled={busy} aria-describedby="fresh-choice"
-                    onClick={() => run(async () => { await request('/demo/sessions', {}) })}>
-                    {t('Start a fresh workspace')}
-                  </button>
-                  <p id="fresh-choice">{t('Start with the catalogue and opening stock. Review and approve your first order yourself.')}</p>
-                </div>
-              </div>
-            </>}
-            {status === 'offline' && <button onClick={() => setStatus('checking')}>
-              <RefreshCw size={18} aria-hidden="true" /> {t('Try again')}
-            </button>}
-          </div>
-        </section>
+        <ProductHero>
+          <p className={status === 'ready' ? 'sr-only' : 'connection'} role="status">
+            {status === 'checking' && t('Connecting to your bakery…')}
+            {status === 'ready' && t('Bakery database connected.')}
+            {status === 'offline' && t('Could not connect to the bakery database.')}
+          </p>
+          {status === 'ready' && <>
+            <button disabled={busy} aria-describedby="sample-choice" onClick={() => run(async () => {
+              await request('/demo/sessions?sample_week=true', {})
+            })}>{t('Explore a sample week')} <ArrowRight size={19} aria-hidden="true" /></button>
+            <p className="sr-only" id="sample-choice">{t('See a week of fictional orders, stock movements and verified mock payments.')}</p>
+            <button className="quiet" disabled={busy} aria-describedby="fresh-choice"
+              onClick={() => run(async () => { await request('/demo/sessions', {}) })}>
+              {t('Start a fresh workspace')}
+            </button>
+            <p className="sr-only" id="fresh-choice">{t('Start with the catalogue and opening stock. Review and approve your first order yourself.')}</p>
+          </>}
+          {status === 'offline' && <button onClick={() => setStatus('checking')}>
+            <RefreshCw size={18} aria-hidden="true" /> {t('Try again')}
+          </button>}
+        </ProductHero>
       ) : (
         <div className="workspace" data-view={active} data-layout={layoutMode}>
           <WorkspaceViews key={active} view={active} bakery={bakery} busy={busy} run={run}

@@ -21,6 +21,11 @@ export function savedLanguage(): Locale {
 }
 
 export const hindi: Record<string, string> = {
+  'Featured products': 'चुनिंदा उत्पाद',
+  'Previous product': 'पिछला उत्पाद',
+  'Next product': 'अगला उत्पाद',
+  'Pause slideshow': 'स्लाइडशो रोकें',
+  'Resume slideshow': 'स्लाइडशो फिर चलाएँ',
   'Approvals': 'मंज़ूरी',
   'Earlier run': 'पहला परीक्षण',
   'Download earlier results': 'पहले के परिणाम डाउनलोड करें',

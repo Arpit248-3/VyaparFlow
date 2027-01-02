@@ -234,7 +234,6 @@ button.theme-choice { justify-content: flex-start; text-align: left; color: var(
 .feedback { position: fixed; z-index: 6; bottom: calc(5.5rem + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%); pointer-events: none; }
 .feedback span { background: var(--ink); color: var(--paper); display: flex; align-items: center; gap: .45rem; padding: .6rem 1rem; border-radius: 50px; box-shadow: var(--lift); }
 main:not(.with-sidebar) footer { max-width: 980px; margin-inline: auto; }
-.welcome h2 { text-wrap: balance; }
 @media (max-width: 420px) {
   .brand { gap: .32rem; }
   .brand h1 { font-size: 1rem; }
@@ -250,24 +249,9 @@ main:not(.with-sidebar) footer { max-width: 980px; margin-inline: auto; }
 .audit-table th, .audit-table td { padding: .5rem .65rem; border-bottom: 1px solid var(--line); vertical-align: top; }
 .audit-table th { background: var(--soft); color: var(--accent); font-weight: 700; }
 
-.sheet, .daily, .order-card, .reliability, .welcome, .panel {
+.sheet, .daily, .order-card, .reliability, .panel {
   background: var(--paper); border-radius: var(--radius); border: 1px solid var(--line); box-shadow: var(--shadow); padding: var(--pad); min-width: 0;
 }
-.welcome { margin: clamp(1rem, 5vh, 4rem) auto 1rem; max-width: 980px; padding: 0; overflow: hidden; display: grid; }
-.welcome img { width: 100%; height: clamp(170px, 28vh, 285px); object-fit: cover; object-position: center 45%; }
-.welcome-body { padding: clamp(22px, 4vw, 54px); align-self: center; }
-.welcome h2 { font-size: clamp(1.9rem, 3.3vw, 2.9rem); line-height: 1.12; letter-spacing: -.045em; }
-.welcome p { color: var(--muted); margin: .8rem 0 1.3rem; }
-.welcome .connection { display: flex; align-items: center; gap: .45rem; font-size: .85rem; color: var(--success); margin: 0 0 1.25rem; }
-.welcome .connection:has(+ button) { color: var(--danger); }
-.welcome .quiet { background: var(--panel); border: 1px solid var(--line); }
-.welcome-choices { display: grid; gap: 1rem; }
-.welcome-choices p { margin: .45rem 0 0; font-size: .91rem; }
-@media (min-width: 740px) {
-  .welcome { grid-template-columns: 1fr 1.08fr; }
-  .welcome img { height: 100%; max-height: 620px; }
-}
-
 form, label, .quote { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; }
 label { font-size: .9rem; font-weight: 600; gap: .35rem; }
 input, select, textarea {
