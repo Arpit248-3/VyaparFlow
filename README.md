@@ -1,10 +1,9 @@
 # VyaparFlow
 
 **Local-First AI Order, Kitchen, Inventory & Payment Workbench for Indian Home Bakeries**  
-Bengaluru, India · INR (`₹`) · IST (`Asia/Kolkata`, UTC+05:30) · Schema Revision `0011`
+Bengaluru, India · INR (`₹`) · IST (`Asia/Kolkata`, UTC+05:30)
 
-> **Release Status:** **LOCAL RELEASE READY & PERMANENT FEATURE FREEZE (`127.0.0.1`).**  
-> **Safety Notice:** All payment flows run strictly in `LOCAL_SIMULATED_MOCK` or `RAZORPAY_TEST_MODE` (`rzp_live_` credentials are hard-rejected by configuration). Temporary local webhook tunnels are stopped before handoff. Regional-language speech accuracy (`Hindi`, `Hinglish`, `Kannada`, `Tamil`, `Telugu`), physical microphone testing, native-speaker review, hosted deployment, independent baker interviews, and demo video recording remain **`PENDING`** (see [Known Limitations](#22-known-limitations)). Full hardening report: [MASTER_AUDIT_REPORT.md](docs/final_audit/MASTER_AUDIT_REPORT.md).
+> **Public evaluator** · [Open VyaparFlow](https://vyaparflow-evaluator.vercel.app). Choose **Explore a sample week** or **Start a fresh workspace**. Use fictional order messages only. The evaluator sends order text to Gemini and simulates payments and refunds. Voice, WhatsApp import, and reset are restricted on the evaluator. [Evaluator audit](docs/EVALUATOR_AUDIT.md)
 
 ---
 
@@ -93,9 +92,9 @@ flowchart LR
 
 Every intake path—typed text, edited voice transcript, Meta Cloud API message, or `.txt`/`.zip` archive row—lands as an editable `draft` proposal (`0` bookings, `0` reserved ingredients, `₹0` ledger effect). Only `POST /api/proposals/{id}/decision` with `{ action: "approve", version }` after passing price, stock, pickup notice/capacity, and ambiguity checks commits an `Order` + `Reservation` atomically. Post-preparation edits are rejected (`404`/`409`) and unstarted vs. consumed cancellations handle reservations and refund obligations separately.
 
-## 12. Database Architecture (`schema 0011`)
+## 12. Database Architecture
 
-SQLite (`vyaparflow.db`) and PostgreSQL share `19` tables (`alembic_version` + `18` application tables) managed strictly through Alembic migrations (`0001`–`0011`):
+SQLite (`vyaparflow.db`) and PostgreSQL share `19` tables (`alembic_version` + `18` application tables) managed through Alembic. The local migration head is `0013`. The public evaluator uses a dedicated PostgreSQL database at compatible revision `0012`.
 - Core workflow: `workspaces`, `owner_sessions`, `threads`, `proposals`, `turns`, `orders`, `actions`, `request_budgets`
 - Catalogue, Stock & CRM: `products`, `ingredients`, `recipes`, `reservations`, `customers`
 - Payments & Webhooks: `payments`, `refunds`, `payment_webhook_events`
@@ -183,7 +182,7 @@ Health & readiness endpoints: `http://127.0.0.1:8000/api/health` (`{"status":"ok
 
 Select **Explore a sample week** on launch to load **Whisk & Bloom** (`21` catalogue items, `40` messages across `10` threads, `7` days of activity), follow the step-by-step **Golden Day** walkthrough in [QUICK_START_DEMO.md](docs/QUICK_START_DEMO.md), or click **Workspace tour** inside **Today**. Follow the `2:45` recording sequence in [DEMO_STORYBOARD.md](docs/DEMO_STORYBOARD.md).
 
-## 19. Latest Test Results (`schema 0011`)
+## 19. Historical Local Test Results (`schema 0011`)
 
 - **Backend Python (`.\.venv\Scripts\python.exe -m pytest tests/backend -q -p no:cacheprovider`)**: **`217 passed, 32 skipped, 0 failed`** (`178` core + `39` parameterized master scenarios across Groups A–L; all `32` skipped tests are itemized with prerequisites & equivalent local coverage in [MASTER_AUDIT_REPORT.md](docs/final_audit/MASTER_AUDIT_REPORT.md#3-audit-of-all-32-skipped-backend-tests)).
 - **Frontend Unit (`npx vitest run`)**: **`5 passed, 0 failed`** (`3` test files: connection recovery, 5 WCAG AA themes `>= 4.5:1`, 5-language key parity).
@@ -203,7 +202,7 @@ Hashed SHA-256 `HttpOnly` / `SameSite=Strict` session cookies, `x-vyaparflow: 1`
 ## 22. Known Limitations
 
 - **No Real Banking or Live Money Movement**: Razorpay supports `RAZORPAY_TEST_MODE` (`rzp_test_`) and `LOCAL_SIMULATED_MOCK` only; real settlements, UPI payouts, and GST tax filing are out of scope.
-- **Pending Manual & External Gates**: Regional-language speech WAV accuracy (`hi`, `hinglish`, `kn`, `ta`, `te`), physical microphone testing, native-speaker review, independent baker interviews, demo video capture, live Meta WhatsApp phone webhook verification (`cloudflared`), and hosted Vercel + Neon deployment verification remain **`PENDING`** (see [KNOWN_LIMITATIONS.md](docs/KNOWN_LIMITATIONS.md) and [MANUAL_VERIFICATION.md](docs/MANUAL_VERIFICATION.md)).
+- **Pending Manual & External Gates**: Regional-language speech WAV accuracy (`hi`, `hinglish`, `kn`, `ta`, `te`), physical microphone testing, native-speaker review, independent baker interviews, demo video capture, and live Meta WhatsApp phone webhook verification remain **`PENDING`**. [Known limitations](docs/KNOWN_LIMITATIONS.md) · [Manual verification](docs/MANUAL_VERIFICATION.md)
 - **Unofficial WhatsApp Scrapers**: WAHA dev bridge stays disabled by default (`WHATSAPP_UNOFFICIAL_BRIDGE_ENABLED=false`) due to Meta Terms-of-Service ban risks.
 
 ## 23. Future Scope
