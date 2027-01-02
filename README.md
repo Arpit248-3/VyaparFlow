@@ -12,6 +12,15 @@ Bengaluru, India · INR (`₹`) · IST (`Asia/Kolkata`, UTC+05:30) · Schema Rev
 
 VyaparFlow turns messy multilingual customer chats (English, Hindi, Hinglish, Kannada, Tamil, Telugu) and voice notes into structured, owner-approved bakery orders—without ever letting an LLM mutate inventory, prices, pickup schedules, or payment balances unguarded.
 
+## Qumi development credits
+
+**Himanshu Mankotia** built the Qumi bakery order desk and its backend, and developed the handoff from reviewed VyaparFlow intake to Qumi. [GitHub profile](https://github.com/HimanshuMankotia)
+
+- **Order desk, inventory, and scheduling.** Built the owner workflow for reviewing, booking, preparing, fulfilling, and cancelling orders. Designed the booking data model, ingredient reservations, and production scheduling with daily and weekly capacity limits and separate prep and finishing work. Removed the Ollama integration and added scheduling checks. [Order desk implementation](https://github.com/Arpit248-3/VyaparFlow/commit/a54640f) · [Booking model](https://github.com/Arpit248-3/VyaparFlow/commit/a5d2ec9) · [Scheduling checks](https://github.com/Arpit248-3/VyaparFlow/commit/a447a76)
+- **Payments, deliveries, and order changes.** Added payment and refund records, supplier delivery scheduling and receipt, and finishing slots. Built owner-reviewed amendments that preserve the agreed price and recipe for already booked units and apply current terms to added units. [Payments and deliveries](https://github.com/Arpit248-3/VyaparFlow/commit/dca1049) · [Order amendments](https://github.com/Arpit248-3/VyaparFlow/commit/b679ce7)
+- **Extraction handoff and review inbox.** Defined the HTTP JSON contract, documented examples, and added integration tests. Built validation for reviewed voice and WhatsApp requests before they enter the Qumi inbox, and made retries safe so the same reviewed message does not create duplicate entries. [JSON contract](https://github.com/Arpit248-3/VyaparFlow/commit/e2e76dc) · [Proposal validation](https://github.com/Arpit248-3/VyaparFlow/commit/202f8d1) · [Retry handling](https://github.com/Arpit248-3/VyaparFlow/commit/aa5af86)
+- **Voice intake and evaluation.** Added Wispr Flow streaming, live editable transcription, and checks for multilingual quantities and pickup times. Added the speech evaluation harness, starter labels, and reporting in the Reliability Lab. Live regional speech accuracy remains pending. [Streaming and language checks](https://github.com/Arpit248-3/VyaparFlow/commit/dabbc1f) · [Transcript review](https://github.com/Arpit248-3/VyaparFlow/commit/42704a9) · [Speech evaluation](https://github.com/Arpit248-3/VyaparFlow/commit/2026130)
+
 ## 2. Problem Statement
 
 Indian home bakeries and micro-patisseries run almost entirely on WhatsApp chats, phone voice notes, manual UPI screenshots, and notebooks. Common daily failures include:
