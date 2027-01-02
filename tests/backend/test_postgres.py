@@ -19,6 +19,12 @@ def shop(monkeypatch):
     monkeypatch.setattr(settings, "groq_api_key", None)
     if database.engine.dialect.name != "postgresql":
         pytest.skip("Run scripts/postgres_audit.py for isolated PostgreSQL tests")
+    if (
+        settings.app_env != "test"
+        or database.engine.url.host != "127.0.0.1"
+        or database.engine.url.username != "vf_audit"
+    ):
+        pytest.fail("Use scripts/postgres_audit.py to run against a disposable loopback cluster.")
     with TestClient(main.app, headers={"x-vyaparflow": "1"}) as client:
         client.post("/api/demo/sessions").raise_for_status()
         yield client

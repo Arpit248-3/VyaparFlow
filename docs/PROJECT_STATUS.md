@@ -1,5 +1,11 @@
 # Project status
 
+**2 January 2027 IST · Evaluator available · schema `0012`**
+
+The [public evaluator](https://vyaparflow-evaluator.vercel.app) opens without a Vercel account. Use fictional demonstration data only. Payments are simulated. Voice controls, WhatsApp imports and workspace reset are restricted on this deployment. See the [hosted verification report](EVALUATOR_AUDIT.md) for access, isolation, multilingual checks and the separate opt-in test results.
+
+## Historical local release · 1 January 2027
+
 **LOCAL RELEASE READY · PERMANENT FEATURE FREEZE · 1 January 2027 IST · schema `0011`.** All mandatory local acceptance gates pass on loopback (`http://127.0.0.1:8000` and `http://127.0.0.1:5173`; temporary public `cloudflared` tunnel & proxy cleanly stopped prior to freeze). Regional-language speech accuracy (`Hindi`, `Hinglish`, `Kannada`, `Tamil`, `Telugu`), physical microphone testing, native-speaker review, hosted deployment, independent baker interviews, and demo recording remain **`PENDING`** external/manual verification.
 
 ## Final Verified Test & Audit Summary (`schema 0011`, `19` SQLite tables)

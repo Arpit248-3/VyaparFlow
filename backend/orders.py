@@ -1,7 +1,9 @@
+from base64 import b64decode
+from binascii import Error
 from datetime import UTC, date, datetime
 from difflib import SequenceMatcher
 from hashlib import sha256
-from secrets import token_urlsafe
+from secrets import compare_digest, token_urlsafe
 from time import time
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
@@ -87,6 +89,18 @@ CATALOGUE = [
     ("cupcake", "Chocolate cupcake", 8000),
     ("brownie", "Classic brownie", 8000),
 ]
+
+
+def owner_authenticated(authorization: str) -> bool:
+    scheme, _, value = authorization.partition(" ")
+    if scheme.lower() != "basic" or not settings.owner_access_password:
+        return False
+    try:
+        credentials = b64decode(value, validate=True)
+    except (Error, ValueError):
+        return False
+    expected = ("owner:" + settings.owner_access_password.get_secret_value()).encode()
+    return compare_digest(credentials, expected)
 
 
 def protect_write(request: Request):
@@ -201,6 +215,7 @@ def reset_demo_workspace(payload: DemoResetRequest, db: Db, shop: Shop):
 
 def preview(db: Session, proposal: Proposal, turn: Turn):
     from backend.guardian import evaluate_guardian
+    from backend.review import order_snapshot
 
     items = turn.items
     qumi = (turn.qumi_proposal or {}).get("proposal", turn.qumi_proposal)
@@ -219,6 +234,11 @@ def preview(db: Session, proposal: Proposal, turn: Turn):
     )
     guardian_flags = evaluate_guardian(db, proposal, turn, stock_info, capacity, total)
     meta = get_draft_meta(turn)
+    matched_order = meta.get("matched_order")
+    if turn.target_id and turn.intent in ("cancel", "change"):
+        target = db.get(Order, turn.target_id)
+        if target and target.workspace_id == proposal.workspace_id:
+            matched_order = order_snapshot(db, proposal.workspace_id, target)
     unresolved_ambiguity = (
         any(f["code"] in ("AMBIGUOUS_QUANTITY", "AMBIGUOUS_DATETIME") for f in guardian_flags)
         and not (proposal.sku and proposal.quantity and proposal.pickup)
@@ -226,8 +246,12 @@ def preview(db: Session, proposal: Proposal, turn: Turn):
     )
     clarification = bool(turn.question or turn.duplicate or unresolved_ambiguity)
     reply_draft = meta.get("reply_draft")
-    if reply_draft is None and turn.question and turn.intent == "order":
+    if reply_draft is None and turn.question and turn.intent in ("order", "unclear", "change") and (
+        not items or not proposal.pickup
+    ):
         reply_draft = CLARIFY.get(turn.language or language_hint(proposal.source))
+    if reply_draft is None and turn.intent == "cancel":
+        reply_draft = "Please confirm whether you want to cancel this order. We’ll review the payment and stock first."
     return {
         "id": proposal.id,
         "version": proposal.version,
@@ -257,7 +281,7 @@ def preview(db: Session, proposal: Proposal, turn: Turn):
         "stock": stock_info,
         "claim_amount_paise": meta.get("claim_amount_paise"),
         "claim_candidates": meta.get("claim_candidates") or [],
-        "matched_order": meta.get("matched_order"),
+        "matched_order": matched_order,
         "enquiry_kind": meta.get("enquiry_kind"),
         "multi_intent": bool(meta.get("multi_intent")),
         "secondary_intents": meta.get("secondary_intents") or [],
@@ -324,8 +348,10 @@ def bakery(db: Db, shop: Shop):
         "pickup_limit": finance.PICKUP_LIMIT,
         "pickup_load": pickup_load,
         "can_reset": settings.app_env != "production",
+        "local_payment_links": settings.app_env != "production",
+        "evaluator": settings.hosted_profile == "evaluator",
         "qumi_enabled": bool(settings.gemini_api_key),
-        "speech_provider": voice.provider_label(),
+        "speech_provider": None if settings.hosted_profile == "evaluator" else voice.provider_label(),
         "speech_status": r5_status(),
         "minimum_notice": settings.minimum_pickup_notice_minutes,
         "history": history(db, shop),
@@ -465,10 +491,15 @@ class QumiRequest(Message):
 def qumi_message(payload: QumiRequest, db: Db, shop: Shop):
     if payload.review_as:
         raise HTTPException(422, "Use message review for payment claims and manual cancellations.")
-    if payload.proposal is None and (
-        is_confirmation_enquiry(payload.source) or has_payment_claim_signal(payload.source)
-    ):
-        return message(Message(**payload.model_dump(exclude={"proposal"})), db, shop)
+    enquiry = is_confirmation_enquiry(payload.source)
+    claim = has_payment_claim_signal(payload.source)
+    if enquiry or claim:
+        if payload.proposal is not None:
+            raise HTTPException(422, "Use message review for enquiries and payment claims.")
+        return message(
+            Message(**payload.model_dump(exclude={"proposal"})), db, shop,
+            routed_intent="enquiry" if enquiry else "claim",
+        )
     return message(payload, db, shop)
 
 
@@ -484,6 +515,7 @@ def message(
     *,
     reference_override: datetime | None = None,
     linked_customer_id: str | None = None,
+    routed_intent: Literal["enquiry", "claim"] | None = None,
 ):
     if payload.review_as and not payload.thread_id:
         raise HTTPException(422, "Choose a conversation for this request.")
@@ -558,7 +590,7 @@ def message(
         for field, value in values.items():
             setattr(proposal, field, value)
     db.add(turn)
-    if payload.review_as:
+    if payload.review_as or routed_intent:
         trusted_orders, trusted_corroborated = find_context_orders(
             db, shop, turn, payload.customer, payload.source, reference,
             linked_customer_id=linked_customer_id,
@@ -566,9 +598,9 @@ def message(
         apply_conversation(
             db, proposal, turn,
             Conversation(
-                intent=payload.review_as, lines=[], pickup=None, time_quote=None, notes=None
+                intent=payload.review_as or routed_intent, lines=[], pickup=None, time_quote=None, notes=None
             ),
-            {}, [],
+            {p.sku: p for p in db.scalars(select(Product).where(Product.workspace_id == shop))}, [],
             reference=reference,
             trusted_orders=trusted_orders,
             trusted_corroborated=trusted_corroborated,
@@ -583,7 +615,7 @@ def message(
         if previous:
             return previous
         raise
-    if payload.review_as or qumi:
+    if payload.review_as or qumi or routed_intent:
         return preview(db, proposal, turn)
     products = {
         p.sku: p
@@ -1247,6 +1279,9 @@ voice_stream_router = APIRouter(prefix="/api")
 
 @voice_stream_router.websocket("/voice/stream")
 async def voice_stream(socket: WebSocket, db: Db):
+    if settings.hosted_profile == "owner" and not owner_authenticated(socket.headers.get("authorization", "")):
+        await socket.close(code=1008)
+        return
     origin = socket.headers.get("origin")
     if origin not in {f"http://{socket.headers.get('host')}", f"https://{socket.headers.get('host')}"}:
         await socket.close(code=1008)

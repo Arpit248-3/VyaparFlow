@@ -71,6 +71,7 @@ export function Review({ draft, products, orders, preference, busy, run, onSave,
     }
   }
   const original = orders.find(order => order.id === target)
+  const selectedClaim = claimOrderOptions.find(order => order.id === claimOrderId)
   const headingText = draft.intent === 'cancel'
     ? t('Review cancellation request')
     : draft.intent === 'claim'
@@ -92,10 +93,18 @@ export function Review({ draft, products, orders, preference, busy, run, onSave,
     <section className="sheet review-sheet">
       <h2 id="proposal-heading" tabIndex={-1}>{headingText}</h2>
       <p className="customer"><MessageSquareText size={17} aria-hidden="true" />{draft.customer}</p>
-      <blockquote className="source-message">{draft.source}</blockquote>
-      {draft.summary_en && <div className="panel" lang="en">
-        <strong>Original request · for review</strong>
-        <p>{draft.summary_en}</p>
+      <blockquote className="source-message" dir="auto">{draft.source}</blockquote>
+      {draft.summary_en && <div className="request-summary">
+        <strong>{t('Original request · for review')}</strong>
+        <p lang="en">{draft.summary_en}</p>
+        {!replyOnly && draft.items.length > 0 && <div className="review-facts">
+          <p>{draft.items.map(item => `${item.quantity} × ${item.product}`).join(' · ')}</p>
+          {draft.pickup && <p>{draft.pickup.replace('T', ' · ')} IST</p>}
+          {draft.notes && <p dir="auto">{draft.notes}</p>}
+          {draft.total_paise !== null && <p>{t('Order total')} <strong>{money(draft.total_paise)}</strong>
+            {original && <> · {money(draft.total_paise - original.total_paise)}</>}
+          </p>}
+        </div>}
       </div>}
       <p className="hint interpretation">{draft.mode === 'manual'
         ? <UserRound size={18} aria-hidden="true" /> : <Sparkles size={18} aria-hidden="true" />}
@@ -140,6 +149,7 @@ export function Review({ draft, products, orders, preference, busy, run, onSave,
           })
         }}>
           <h3>{t('Pending payment claim details')}</h3>
+          {selectedClaim && <p>{t('Verified receipts')} {money(selectedClaim.verified_paise)} · {t('Outstanding')} {money(selectedClaim.outstanding_paise)}</p>}
           {claimOrderOptions.length > 0 ? (
             <label>{t('Which order?')}
               <select required value={claimOrderId} onChange={event => setClaimOrderId(event.target.value)}>
@@ -199,6 +209,11 @@ export function Review({ draft, products, orders, preference, busy, run, onSave,
             </option>)}
           </select>
         </label>
+        {original && <div className="request-summary">
+          <p>{original.items.map(item => `${item.quantity} × ${item.product}`).join(' · ')}</p>
+          <p>{original.pickup.replace('T', ' · ')} IST · {t('Revision')} {original.revision}</p>
+          <p>{t('Verified receipts')} {money(original.account.verified_paise)} · {t('Refunded')} {money(original.account.refunded_paise)}</p>
+        </div>}
         {original && <OrderActions key={original.id + ':' + original.revision} order={original} busy={busy}
           run={run} cancellation={{ messageId: draft.id, done: onClose }} />}
       </> : <p>{t('No active orders in this conversation.')}</p>)}

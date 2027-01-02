@@ -19,6 +19,7 @@ from backend.conversations import (
     has_payment_claim_signal,
     is_confirmation_enquiry,
     is_separate_order_request,
+    mentioned_order_number,
     supported_line,
 )
 from backend.languages import PRODUCTS, comparison_text
@@ -193,6 +194,13 @@ def find_context_orders(
 def _filter_matching_orders(
     orders_list: list[Order], source: str, reference: datetime | None = None
 ) -> list[Order]:
+    number = mentioned_order_number(source)
+    if number is not None:
+        return [o for o in orders_list if o.order_number == number]
+    if reference:
+        resolved = resolve_pickup(source, reference)
+        if resolved.value:
+            return [o for o in orders_list if o.pickup == resolved.value]
     if len(orders_list) <= 1:
         return orders_list
     matched = [o for o in orders_list if order_corroborated_by_source(o, source, reference)]
@@ -253,17 +261,6 @@ def _build_enquiry_reply(
             f"Hi {customer}, you have {candidate_count} active orders. "
             "Could you confirm which product and pickup date you are checking?"
         )
-    if enquiry_kind == "price":
-        text = comparison_text(source).casefold()
-        for sku, prod in products.items():
-            pattern = PRODUCTS.get(sku, "")
-            if (
-                prod.name.casefold() in text
-                or sku.casefold() in text
-                or (pattern and re.search(pattern, text, re.IGNORECASE))
-            ):
-                return f"Hi {customer}, our {prod.name} is priced at {format_inr(prod.price_paise)}. Would you like to book it for pickup?"
-        return f"Hi {customer}, please let me know which bakery item you would like the price for from our menu."
     return (
         f"Hi {customer}, we could not find a matching confirmed order yet. "
         "Please share your order product and pickup date so we can check."
@@ -367,6 +364,36 @@ def apply_conversation(
     if confirmation_hit:
         turn.intent = "enquiry"
         kind = classify_enquiry_kind(source)
+        if kind in ("price", "availability"):
+            from backend.catalogue_crm import build_catalogue_view
+            from backend.orders import stock
+
+            catalogue, _ = build_catalogue_view(db, shop, stock(db, shop))
+            text = comparison_text(source).casefold()
+            matches = [p for p in catalogue if p["active"] and p["name"].casefold() in text]
+            if not matches:
+                matches = [
+                    p for p in catalogue if p["active"] and (
+                        (PRODUCTS.get(p["sku"]) and re.search(PRODUCTS[p["sku"]], text))
+                        or re.search(rf"\b{re.escape(p['name'].casefold().split()[-1])}s?\b", text)
+                    )
+                ]
+            if len(matches) == 1:
+                product = matches[0]
+                if kind == "price":
+                    reply = f"{product['name']} costs {format_inr(product['price_paise'])} per unit."
+                elif product["available_units"] is None:
+                    reply = "I’ll check the available stock and get back to you."
+                else:
+                    reply = (
+                        f"Current ingredients cover up to {product['available_units']} × {product['name']}. "
+                        "Please share your quantity and pickup time so we can check availability."
+                    )
+            else:
+                turn.question = "Which product or variant would you like to check?"
+                reply = turn.question
+            set_draft_meta(proposal, turn, enquiry_kind=kind, reply_draft=reply)
+            return {"mode": mode_val} if ai_used else {}
         eligible = matched_candidates if trusted_corroborated else []
         if len(eligible) == 1:
             matched = eligible[0]
@@ -399,16 +426,9 @@ def apply_conversation(
             )
             return {"mode": mode_val} if ai_used else {}
         # 0 verified matches (could be unlinked display-name-only candidates, price enquiry, or no order)
-        fallback_snaps = [order_snapshot(db, shop, o) for o in all_candidates]
+        fallback_snaps = [order_snapshot(db, shop, o) for o in all_candidates] if matched_candidates else []
         reply_text = _build_enquiry_reply(proposal.customer, source, products, None, 0, kind)
-        if kind == "price":
-            # Price enquiry against catalogue still answers cleanly via grounded reply, non-bookable (`422`).
-            turn.question = None if any(
-                (p.name.casefold() in comparison_text(source).casefold()
-                 or (PRODUCTS.get(s) and re.search(PRODUCTS[s], comparison_text(source), re.IGNORECASE)))
-                for s, p in products.items()
-            ) else "Which product price would you like me to confirm?"
-        elif fallback_snaps:
+        if fallback_snaps:
             turn.question = "Select the matching customer order to confirm details (not matched by name alone)."
         else:
             turn.question = "No matching confirmed order was found. Please confirm item, quantity and pickup time."

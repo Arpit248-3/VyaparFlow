@@ -166,12 +166,14 @@ button.theme-choice { justify-content: flex-start; text-align: left; color: var(
     align-items: stretch;
   }
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .overview { grid-column: 1 / -1; order: 1; }
-  .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .intake { grid-column: span 5; order: 2; }
+  .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .intake { grid-column: span 6; order: 2; }
+  .workspace[data-view="intake"] .intake:has(.review-sheet) { grid-column: span 7; }
+  .workspace[data-view="intake"] .intake:has(.review-sheet) ~ .ledger .orders-band { grid-column: span 5; }
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .ledger { display: contents; }
   /* Keep the two partial-width panels together before the full-width questions. */
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .questions-band { grid-column: 1 / -1; order: 4; }
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .questions-band:empty { display: none; }
-  .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .orders-band { grid-column: span 7; order: 3; }
+  .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .orders-band { grid-column: span 6; order: 3; align-self: start; }
   .workspace:is([data-view="today-overview"], [data-view="intake"]) .orders-list-scroll { max-height: 670px; overflow-y: auto; padding-right: 4px; }
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .inbox-band { grid-column: 1 / -1; order: 4; }
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .inventory { grid-column: 1 / -1; order: 5; }
@@ -360,9 +362,22 @@ summary { min-height: 44px; padding-block: .6rem; font-weight: 600; cursor: poin
 .review-sheet .customer, .interpretation { display: flex; gap: .5rem; align-items: flex-start; }
 .review-sheet .customer svg, .interpretation svg { flex-shrink: 0; margin-top: .2rem; }
 .review-sheet .customer { color: var(--accent); }
+.request-summary {
+  margin-block: .8rem;
+  padding: .85rem 1rem;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: var(--field);
+}
+.request-summary strong { color: var(--accent); font-size: .9rem; }
+.request-summary p { margin-top: .3rem; line-height: 1.55; }
+.review-facts { margin-top: .75rem; border-top: 1px solid var(--line); padding-top: .4rem; }
+.review-facts p { font-size: .92rem; }
+.review-facts strong { font-variant-numeric: tabular-nums; }
 .review-sheet .source-message { background: var(--panel); color: var(--ink); border-left: 4px solid var(--accent); font-size: 1rem; padding: 1rem; }
 .review-sheet .interpretation { font-size: .88rem; background: var(--secondary-soft); color: var(--secondary); padding: .8rem; border-radius: var(--field); }
 .review-sheet .question { margin-top: .75rem; }
+.review-sheet form { container-type: inline-size; }
 .product-line { padding: .85rem; background: var(--panel); border-radius: var(--field); }
 .impact { border: 1px solid var(--line); padding: 1rem; border-radius: var(--field); }
 .impact p { margin-top: .45rem; }
@@ -375,7 +390,7 @@ summary { min-height: 44px; padding-block: .6rem; font-weight: 600; cursor: poin
 .quote:has(button:disabled) h3 { color: var(--warning); }
 button.reject, button.reject:hover { color: var(--danger); }
 button.reject:hover { background: var(--error-bg); }
-@media (min-width: 1150px) {
+@container (min-width: 32rem) {
   .product-line { grid-template-columns: minmax(0, 1fr) 7rem; }
   .product-line button { grid-column: 1 / -1; }
 }
@@ -427,7 +442,18 @@ button.reject:hover { background: var(--error-bg); }
 
 .modal-backdrop { position: fixed; inset: 0; z-index: 60; background: rgba(15, 23, 42, 0.58); display: grid; place-items: center; padding: 1rem; }
 .modal-dialog { width: min(100%, 36rem); max-height: 92dvh; overflow-y: auto; background: var(--paper); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--lift); padding: var(--pad); display: grid; gap: .9rem; }
-.modal-dialog.product-drawer { width: min(100%, 54rem); gap: .65rem; padding: 1.15rem 1.35rem; }
+.modal-dialog.product-drawer { width: min(calc(100% - 2rem), 58rem); margin: auto; gap: .8rem; padding: 0 clamp(.85rem, 2.4vw, 1.35rem); scroll-padding-block: 7rem; }
+.modal-dialog.product-drawer::backdrop { background: rgba(15, 23, 42, .58); }
+.modal-dialog.product-drawer .drawer-header {
+  position: sticky; top: 0; z-index: 2; padding-block: .85rem; background: var(--paper);
+}
+.product-drawer .drawer-actions { bottom: 0; padding-block: .75rem; }
+.product-drawer .drawer-header > button { flex-shrink: 0; }
+@media (max-width: 640px) {
+  .product-drawer .drawer-hero img { max-height: 160px; object-fit: contain; }
+  .product-drawer .drawer-actions { position: static; }
+  .product-drawer .drawer-actions > button { flex: 1 1 8rem; }
+}
 .drawer-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; border-bottom: 1px solid var(--line); padding-bottom: .55rem; }
 .drawer-header > button { width: auto; min-height: 44px; padding: .45rem .65rem; }
 .drawer-pills, .chip-row { display: flex; flex-wrap: wrap; gap: .4rem; align-items: center; margin-bottom: .35rem; }

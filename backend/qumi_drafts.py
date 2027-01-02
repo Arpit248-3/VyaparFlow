@@ -1,13 +1,15 @@
 """Translate a validated customer request into a complete, unapproved basket."""
 
 import json
-import re
 from hashlib import sha256
 
 from backend import qumi_bridge
 from backend.config import settings
-from backend.conversations import NEGATED_CANCELLATION, is_separate_order_request
-from backend.languages import comparison_text
+from backend.conversations import (
+    NEGATED_CANCELLATION,
+    is_separate_order_request,
+    mentioned_order_number,
+)
 from backend.pickup import IST, resolve_pickup
 from backend.quantities import AMBIGUOUS_COUNT
 from backend.qumi_contract import validate_proposal
@@ -117,6 +119,8 @@ def prepare(db, proposal, turn, products, active, reference, language, supplied=
         )
     kind = value["intent"]
     if kind == "clarify":
+        if value.get("order_id") is not None and value["order_id"] not in snapshots:
+            raise ValueError("Please confirm the order number.")
         turn.qumi_proposal = value
         turn.intent, turn.question = "unclear", value["question"]
         return {}
@@ -128,10 +132,10 @@ def prepare(db, proposal, turn, products, active, reference, language, supplied=
     target = None
     if kind in ("change", "cancel"):
         choices = active
-        number = value.get("order_id")
+        number = mentioned_order_number(text)
+        if value.get("order_id") is not None and value["order_id"] != number:
+            raise ValueError("Please confirm the order number.")
         if number is not None:
-            if not re.search(rf"(?<!\d){number}(?!\d)", comparison_text(text)):
-                raise ValueError("Please confirm the order number.")
             choices = [o for o in active if o.order_number == number]
         if len(choices) != 1:
             raise ValueError("Which order in this conversation should change?")

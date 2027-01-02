@@ -37,6 +37,7 @@ def main():
         if key.upper() not in {
             "PREVIEW_DATABASE_URL", "PRODUCTION_DATABASE_URL", "REQUIRE_PREVIEW",
             "DATABASE_URL", "MIGRATION_DATABASE_URL",
+            "EVALUATOR_DATABASE_URL", "HOSTED_PROFILE", "OWNER_ACCESS_PASSWORD", "VERCEL_ENV",
         }
     }
     env.update({

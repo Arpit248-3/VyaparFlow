@@ -9,7 +9,7 @@ type Answer =
   | { kind: 'day'; day: Day }
   | { kind: 'unknown' }
 
-export function Questions() {
+export function Questions({ allowVoice }: { allowVoice: boolean }) {
   const t = useText()
   const money = useMoney()
   const [question, setQuestion] = useState('')
@@ -35,7 +35,7 @@ export function Questions() {
         <input value={question} onChange={event => setQuestion(event.target.value)}
           placeholder={t('Which orders are pending?')} required maxLength={500} />
       </label>
-      <Voice onTranscript={setQuestion} disabled={busy} />
+      {allowVoice && <Voice onTranscript={setQuestion} disabled={busy} />}
       {question.length > 500 && <p role="alert">{t('Shorten the question to 500 characters.')}</p>}
       <button disabled={busy || question.length > 500}>{t('Ask')}</button>
     </form>

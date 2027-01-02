@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { AlertTriangle, CheckCircle2, Clock3, Edit3, Package, ShoppingCart, X } from 'lucide-react'
 import { request, type CatalogueDetails, type Product } from './bakery'
@@ -31,6 +31,7 @@ export function ProductDrawer({
 }) {
   const t = useText()
   const money = useMoney()
+  const dialog = useRef<HTMLDialogElement>(null)
   const [details, setDetails] = useState<CatalogueDetails | null>(null)
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState(false)
@@ -38,9 +39,9 @@ export function ProductDrawer({
   const [error, setError] = useState('')
 
   const [name, setName] = useState(product.name)
-  const [priceInr, setPriceInr] = useState((product.price_paise / 100).toFixed(0))
+  const [priceInr, setPriceInr] = useState(String(product.price_paise / 100))
   const [category, setCategory] = useState(product.category ?? 'Cakes')
-  const [leadHours, setLeadHours] = useState(String(product.lead_time_hours ?? 12))
+  const [leadHours, setLeadHours] = useState(String(product.lead_time_hours ?? ''))
   const [description, setDescription] = useState(product.description ?? '')
   const [prepNotes, setPrepNotes] = useState(product.prep_notes ?? '')
   const [activeFlag, setActiveFlag] = useState(product.active !== false)
@@ -55,7 +56,7 @@ export function ProductDrawer({
         if (!active) return
         setDetails(data)
         setName(data.name)
-        setPriceInr((data.price_paise / 100).toFixed(0))
+        setPriceInr(String(data.price_paise / 100))
         setCategory(data.category)
         setLeadHours(String(data.lead_time_hours))
         setDescription(data.description)
@@ -72,12 +73,10 @@ export function ProductDrawer({
   }, [product.sku])
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !saving) onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [saving, onClose])
+    const element = dialog.current!
+    element.showModal()
+    return () => element.close()
+  }, [])
 
   async function saveEdit(event: React.FormEvent) {
     event.preventDefault()
@@ -118,13 +117,23 @@ export function ProductDrawer({
 
   return createPortal(<div className="modal-backdrop drawer-backdrop-modal" role="presentation"
     onClick={e => { if (e.target === e.currentTarget && !saving) onClose() }}>
-    <div className="modal-dialog product-drawer" role="dialog" aria-modal="true" aria-labelledby="product-heading">
+    <dialog ref={dialog} className="modal-dialog product-drawer" aria-labelledby="product-heading"
+      onClick={event => {
+        const box = event.currentTarget.getBoundingClientRect()
+        if (!saving && (event.clientX < box.left || event.clientX > box.right ||
+          event.clientY < box.top || event.clientY > box.bottom)) onClose()
+      }}
+      onCancel={event => {
+        event.preventDefault()
+        if (!saving) onClose()
+      }}>
       <div className="drawer-header">
         <div>
           <div className="drawer-pills">
             <span className="order-state">{details?.category ?? product.category ?? 'Bakery'}</span>
             <span className="order-state" data-stage={(maxUnits ?? 0) > 0 ? 'fulfilled' : 'preparing'}>
-              {(maxUnits ?? 0) > 0 ? `${maxUnits} makeable now` : 'Out of stock'}
+              {maxUnits === null ? t('Availability needs review') : maxUnits > 0
+                ? `${maxUnits} ${t('units possible')}` : t('Out of stock')}
             </span>
             <span className="hint">SKU: <code>{product.sku}</code></span>
           </div>
@@ -141,7 +150,7 @@ export function ProductDrawer({
         <h3>{t('Edit Catalogue Item')}</h3>
         <label>{t('Product name')}<input required maxLength={80} value={name} onChange={e => setName(e.target.value)} /></label>
         <div className="drawer-two-col">
-          <label>{t('Price (INR)')}<input required type="number" min="1" step="1" value={priceInr} onChange={e => setPriceInr(e.target.value)} /></label>
+          <label>{t('Price (INR)')}<input required type="number" min="1" step="0.01" value={priceInr} onChange={e => setPriceInr(e.target.value)} /></label>
           <label>{t('Category')}<input required maxLength={40} value={category} onChange={e => setCategory(e.target.value)} /></label>
         </div>
         <div className="drawer-two-col">
@@ -160,8 +169,8 @@ export function ProductDrawer({
           <div className="drawer-hero-info">
             <p className="drawer-price">{money(details?.price_paise ?? product.price_paise)} <span className="hint">{t('each')}</span></p>
             <p>{details?.description ?? product.description}</p>
-            <p className="hint"><Clock3 size={15} aria-hidden="true" /> Lead time: <strong>{details?.lead_time_hours ?? 12} hours</strong> · {details?.prep_notes}</p>
-            <p className="hint">Unit ingredient cost: {details?.unit_ingredient_cost_paise ? money(details.unit_ingredient_cost_paise) : t('Not tracked separately')}</p>
+            <p className="hint"><Clock3 size={15} aria-hidden="true" /> {t('Prep lead time (hours)')} <strong>{details?.lead_time_hours ?? product.lead_time_hours ?? '—'}</strong> · {details?.prep_notes}</p>
+            {details?.unit_ingredient_cost_paise != null && <p className="hint">Unit ingredient cost · {money(details.unit_ingredient_cost_paise)}</p>}
             {details && details.variants.length > 0 && (
               <div className="chip-row">
                 {details.variants.map(v => <span key={v.label} className="order-state">{v.label} · {money(v.price_paise)}</span>)}
@@ -251,6 +260,6 @@ export function ProductDrawer({
           <button type="button" className="quiet" onClick={onClose}>{t('Close')}</button>
         </div>
       </>}
-    </div>
+    </dialog>
   </div>, document.body)
 }

@@ -18,6 +18,9 @@ RELATIVE = {
     "day after tomorrow": 2, "parso": 2, "परसों": 2, "ಪರಶು": 2, "நாளை மறுநாள்": 2, "ఎల్లుండి": 2,
     "उद्या": 1, "आजचा": 0, "আজ": 0, "আগামীকাল": 1, "পরশু": 2,
     "naale": 1, "naalai": 1, "repu": 1, "udya": 1, "agamikal": 1,
+    "നാളെ": 1, "કાલે": 1, "kaale": 1,
+    "ਭਲਕੇ": 1, "bhalke": 1, "آنے والے کل": 1,
+    "ଆସନ୍ତାକାଲି": 1, "asantakali": 1, "কাইলৈ": 1, "kailoi": 1,
 }
 PAST = re.compile(
     r"(?<!\w)(?:yesterday|day before yesterday|last week|pichle|pichhli|बीते|पिछले|था|थी|थे|ನಿನ್ನೆ|நேற்று|నిన్న)(?!\w)",
@@ -45,6 +48,10 @@ PERIODS = {
     "afternoon": "pm", "dopahar": "pm", "दोपहर": "pm", "ಮಧ್ಯಾಹ್ನ": "pm", "மதியம்": "pm", "మధ్యాహ్నం": "pm",
     "evening": "pm", "shaam": "pm", "sham": "pm", "शाम": "pm", "ಸಂಜೆ": "pm", "மாலை": "pm", "సాయంత్రం": "pm",
     "night": "pm", "raat": "pm", "रात": "pm",
+    "വൈകുന്നേരം": "pm", "വൈകിട്ട്": "pm", "രാവിലെ": "am",
+    "સાંજે": "pm", "સવારે": "am", "ਸ਼ਾਮ": "pm", "ਸਵੇਰੇ": "am",
+    "شام": "pm", "صبح": "am", "ସନ୍ଧ୍ୟା": "pm", "ସକାଳ": "am",
+    "সন্ধিয়া": "pm", "পুৱা": "am", "vaikittu": "pm", "saanje": "pm",
 }
 
 
@@ -54,11 +61,11 @@ def choices(words):
 
 # Combining vowel signs are not matched by Python's \w. They can join
 # syllables inside a product name, such as the "कल" in "चॉकलेट".
-WORD = r"\w\u0900-\u0dff\u200c\u200d"
+WORD = r"\w\u064b-\u065f\u0900-\u0dff\u200c\u200d"
 DATE = re.compile(
     rf"(?<![{WORD}-])(?:(?P<iso>[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})"
     rf"|(?P<day>[0-9]{{1,2}})(?:st|nd|rd|th)?\s+(?P<month>{choices(MONTHS)})(?:\s+(?P<year>[0-9]{{4}}))?"
-    rf"|(?P<relative>{choices(RELATIVE)})|(?P<weekday>{choices(WEEKDAYS)}))(?![{WORD}-])", re.IGNORECASE,
+    rf"|(?P<relative>{choices(RELATIVE)})|(?:(?P<next>next)\s+)?(?P<weekday>{choices(WEEKDAYS)}))(?![{WORD}-])", re.IGNORECASE,
 )
 SPOKEN_HOURS = {
     word: hour for hour, words in enumerate((
@@ -187,9 +194,14 @@ def resolve_pickup(source: str, reference: datetime, notice_minutes: int = 0) ->
         return Pickup("ambiguous", specified=True)
     if weekdays:
         week_days = {WEEKDAYS[match["weekday"].lower()] for match in weekdays}
-        if len(week_days) != 1 or re.search(r"\b(?:last|next|previous)\s+\w*day\b", text, re.IGNORECASE):
+        if len(week_days) != 1 or re.search(r"\b(?:last|previous)\s+\w*day\b", text, re.IGNORECASE):
             return Pickup("ambiguous", specified=True)
         weekday = next(iter(week_days))
+        if any(match["next"] for match in weekdays):
+            next_day = now.date() + timedelta(days=(weekday - now.weekday()) % 7 or 7)
+            if days and days != {next_day}:
+                return Pickup("ambiguous", specified=True)
+            days.add(next_day)
         if days and any(day.weekday() != weekday for day in days):
             return Pickup("ambiguous", specified=True)
         if not days:

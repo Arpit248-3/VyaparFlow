@@ -1,12 +1,12 @@
 # Agent handoff
 
-**Current checkpoint · schema `0011` (`18` app tables + `alembic_version`), local-only (`127.0.0.1`).**
+**Current checkpoint · local schema head `0013` (`18` app tables + `alembic_version`).** Revision `0013` enforces required public order and product numbers on SQLite. PostgreSQL already enforces both constraints at `0012`. The public demo and its dedicated Neon database are covered in the [evaluator audit](EVALUATOR_AUDIT.md).
 
 ## Local startup & tooling on Windows PowerShell
 
 - Start backend + frontend together: `node scripts/start-local.mjs` (serves FastAPI on `http://127.0.0.1:8000` and Vite/React on `http://127.0.0.1:5173`), OR launch them in separate terminals via `.venv\Scripts\Activate.ps1` -> `uvicorn backend.main:app --host 127.0.0.1 --port 8000` and `npm run dev -- --host 127.0.0.1 --port 5173`.
 - Because Windows Application Control may block `.venv\Scripts\*.exe` wrappers, invoke Python tools as module entrypoints: `.venv\Scripts\python.exe -m pytest`, `-m alembic`, `-m ruff`.
-- For pytest runs on Windows, isolate cache safely: `.venv\Scripts\python.exe -m pytest tests/backend -q -p no:cacheprovider --basetemp .cache\pytest-run`.
+- For backend pytest runs, use the [isolated suite command](EVALUATOR_AUDIT.md#isolated-suite). An explicit test database prevents the local dotenv configuration from selecting Neon Preview.
 - For isolated PostgreSQL 18.3 concurrency & deployment smoke verification: `.venv\Scripts\python.exe scripts/postgres_audit.py --deployment-smoke --psycopg`.
 
 ## Environment & security guardrails

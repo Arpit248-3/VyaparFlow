@@ -11,7 +11,11 @@ from backend.models import Order
 
 def answer(db: Session, shop: str, question: str):
     text = question.casefold()
-    if re.search(r"pending|uncollected|बाकी ऑर्डर|लंबित|baaki order|pickup|ಬಾಕಿ ಆರ್ಡರ್|நிலுவை|పెండింగ్", text):
+    if re.search(
+        r"pending|uncollected|बाकी ऑर्डर|ऑर्डर बाकी|लंबित|baaki order|pickup"
+        r"|ಬಾಕಿ ಆರ್ಡರ್|ಆರ್ಡರ್‌ಗಳು ಬಾಕಿ|நிலுவை|పెండింగ్",
+        text,
+    ):
         orders = db.scalars(
             select(Order)
             .where(

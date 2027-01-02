@@ -25,6 +25,7 @@ def test_migrations_and_readiness(database):
         assert client.get("/api/ready").status_code == 503
         command.upgrade(database, "head")
         command.upgrade(database, "head")
+        command.check(database)
         response = client.get("/api/ready")
         assert response.status_code == 200
         assert response.json() == {"status": "ready"}

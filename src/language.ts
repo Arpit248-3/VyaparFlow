@@ -21,6 +21,13 @@ export function savedLanguage(): Locale {
 }
 
 export const hindi: Record<string, string> = {
+  'Evaluator workspace. Enter fictional details only. Payments are simulated.': 'मूल्यांकन के लिए केवल काल्पनिक जानकारी भरें। सभी भुगतान नकली हैं।',
+  'Original request · for review': 'मूल अनुरोध · समीक्षा के लिए',
+  'Check the proposed quantities and save the price for review.': 'मात्राएँ जाँचें और कीमत की समीक्षा के लिए सहेजें।',
+  'Please confirm the pickup date and exact time.': 'ऑर्डर लेने की तारीख और सही समय की पुष्टि करें।',
+  'Please confirm the exact quantity.': 'सही मात्रा की पुष्टि करें।',
+  'Confirm the cancellation and review the balance.': 'रद्द करने की पुष्टि करें और बकाया राशि जाँचें।',
+  'Extraction unavailable. Check the original message and enter the details.': 'संदेश से विवरण नहीं मिल सके। मूल संदेश देखकर विवरण भरें।',
   'Approvals': 'मंज़ूरी',
   'Earlier run': 'पहला परीक्षण',
   'Download earlier results': 'पहले के परिणाम डाउनलोड करें',

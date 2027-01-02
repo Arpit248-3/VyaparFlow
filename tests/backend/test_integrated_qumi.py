@@ -220,3 +220,47 @@ def test_untrusted_fields_rejected_before_persistence(shop):
         )
         assert response.status_code == 422
     assert shop.get("/api/inbox").json() == []
+
+
+def test_confirmation_is_read_only_even_with_an_untrusted_proposal(shop, monkeypatch):
+    dish = next(d for d in shop.get("/api/catalog").json()["dishes"] if "1.5 kg" in d["name"])
+    create = {"intent": "create", "items": [{"op": "set", "dish_id": dish["dish_id"], "quantity": 1}]}
+    order = approve(shop, send(shop, "1.5 kg eggless chocolate cake 2 January 2030 at 5 pm", create))
+    before = shop.get("/api/bakery").json()
+    monkeypatch.setattr(qumi_bridge, "with_provider", lambda call: pytest.fail("Unexpected extraction"))
+    message = {
+        "customer": "Audit", "thread_id": order["thread_id"], "import_key": str(uuid4()),
+        "source": "Didi mera existing 1.5 kg eggless chocolate cake order 2 January 2030 evening 5 PM "
+                  "ke liye confirmed hai na? Koi change nahi karna hai, bas confirmation chahiye.",
+    }
+    assert shop.post("/api/qumi/messages", json={**message, "proposal": create}).status_code == 422
+    draft = shop.post("/api/qumi/messages", json=message).raise_for_status().json()
+    assert draft["intent"] == "enquiry"
+    assert draft["matched_order"]["id"] == order["id"]
+    assert "17:00 IST" in draft["reply_draft"]
+    assert decide(shop, draft).status_code == 422
+    assert save(shop, draft).status_code == 422
+    for source in ("What is my order status?", "How much do I owe?", "Is my order ready?"):
+        reply = shop.post("/api/qumi/messages", json={
+            **message, "source": source, "import_key": str(uuid4()),
+        }).raise_for_status().json()
+        assert reply["intent"] == "enquiry" and reply["target_id"] == order["id"]
+    after = shop.get("/api/bakery").json()
+    for key in ("orders", "stock", "history"):
+        assert before[key] == after[key]
+
+
+def test_catalogue_queries_use_live_stock_and_price(shop):
+    before = shop.get("/api/bakery").json()
+    product = next(p for p in before["catalogue"] if p["sku"] == "brownie")
+    for source, expected in [
+        ("What is the price of Classic brownie?", "₹80"),
+        ("Are Classic brownies available?", str(product["available_units"])),
+        ("Are brownies available?", "variant"),
+    ]:
+        reply = shop.post("/api/qumi/messages", json={
+            "customer": "Audit", "source": source, "import_key": str(uuid4()),
+        }).raise_for_status().json()
+        assert reply["intent"] == "enquiry" and expected in reply["reply_draft"]
+        assert decide(shop, reply).status_code == 422
+    assert shop.get("/api/bakery").json()["orders"] == []

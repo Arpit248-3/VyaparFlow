@@ -3,11 +3,11 @@ import { request, type Order } from './bakery'
 import { useMoney, useText } from './language'
 
 const base = '/payments/mock/'
-type Props = { order: Order; busy: boolean; run: (operation: () => Promise<void>) => void }
+type Props = { order: Order; busy: boolean; localLinks?: boolean; run: (operation: () => Promise<void>) => void }
 type Ticket = { razorpay_order_id: string; amount_paise: number }
 type Signed = Ticket & { razorpay_payment_id: string; razorpay_signature: string }
 
-export function MockCheckout({ order, busy, run }: Props) {
+export function MockCheckout({ order, busy, run, localLinks }: Props) {
   const dialog = useRef<HTMLDialogElement>(null)
   const money = useMoney()
   const t = useText()
@@ -48,9 +48,9 @@ export function MockCheckout({ order, busy, run }: Props) {
     {claims.filter(c => c.reference.startsWith('plink_sim_')).map(c =>
       <p key={c.id}>LOCAL SIMULATED LINK · {c.reference}</p>)}
     {order.status !== 'cancelled' && order.account.outstanding_paise > 0 && <>
-      <button type="button" className="quiet" disabled={busy} onClick={() => run(async () => {
+      {localLinks && <button type="button" className="quiet" disabled={busy} onClick={() => run(async () => {
         await request(base + 'payment-links', { order_id: order.id })
-      })}>{t('Create Test Payment Link')}</button>
+      })}>{t('Create Test Payment Link')}</button>}
       <button type="button" disabled={busy} onClick={() => {
         setTicket(undefined)
         setAdvance(false)

@@ -17,7 +17,7 @@ export function Reply({ text, order, outstanding }: {
   return <details>
     <summary>{t('Customer reply')}</summary>
     <label>{t('Draft reply')}
-      <textarea rows={3} maxLength={500} value={draft} disabled={checking} onChange={event => {
+      <textarea dir="auto" rows={3} maxLength={500} value={draft} disabled={checking} onChange={event => {
         setEdited(event.target.value)
         setMessage('')
         setIssues([])

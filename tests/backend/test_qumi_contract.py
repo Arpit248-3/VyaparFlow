@@ -3,9 +3,12 @@ from datetime import date
 
 import pytest
 from fastapi import HTTPException
+from hypothesis import given
+from hypothesis import strategies as st
 
 from backend import qumi_bridge, voice
 from backend.qumi_contract import HANDOFF, VALIDATOR, validate_proposal
+from backend.qumi_drafts import resolve_basket
 
 CATALOGUE = {
     "dishes": [
@@ -165,6 +168,54 @@ def test_bad_output_blocked(fields):
             {"intent": "change", "summary_en": "Edit", **fields}, CATALOGUE
         )
     assert exc.value.status_code == 422
+
+
+@pytest.mark.parametrize("invalid", ["{", '{"intent":"cancel","approved":true}', "[]"])
+def test_qumi_repair_is_bounded_and_validates_fallback(monkeypatch, invalid):
+    from pydantic import SecretStr
+
+    from backend import interpretation
+    from backend.config import settings
+
+    calls = []
+
+    class Provider:
+        def __init__(self, key, model):
+            self.model = model
+
+        def generate(self, prompt, source, schema):
+            calls.append((self.model, prompt))
+            return invalid if self.model == settings.gemini_model else json.dumps(EXAMPLES[0]["proposal"])
+
+    monkeypatch.setattr(interpretation, "Gemini", Provider)
+    monkeypatch.setattr(interpretation, "Groq", Provider)
+    monkeypatch.setattr(settings, "gemini_api_key", SecretStr("offline"))
+    monkeypatch.setattr(settings, "groq_api_key", SecretStr("offline"))
+    monkeypatch.setattr(settings, "groq_fallback_enabled", True)
+    result = qumi_bridge.extract("Two truffle cakes", CATALOGUE, date.today())
+    assert [name for name, _ in calls] == [settings.gemini_model, settings.gemini_model, settings.groq_model]
+    assert "failed validation" in calls[1][1]
+    VALIDATOR.validate(result)
+    assert result["intent"] == "create"
+
+
+@given(original=st.integers(1, 100), removed=st.integers(1, 100), added=st.integers(1, 100))
+def test_replacement_preserves_unrelated_lines_and_rejects_overdraw(original, removed, added):
+    basket = {1: original, 3: 2}
+    change = validate_proposal({
+        "intent": "change", "summary_en": "Replace",
+        "items": [{"op": "replace", "dish_id": 2, "quantity": added,
+                   "replaces_dish_id": 1, "replace_quantity": removed}],
+    }, CATALOGUE)
+    if removed > original:
+        with pytest.raises(ValueError, match="original item"):
+            resolve_basket(change, basket)
+    else:
+        expected = {2: added, 3: 2}
+        if removed < original:
+            expected[1] = original - removed
+        assert resolve_basket(change, basket) == expected
+    assert basket == {1: original, 3: 2}
 
 
 def test_detect_arbitrary_runs_without_pair_rules():

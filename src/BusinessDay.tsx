@@ -9,12 +9,13 @@ import { ArrowRight, CircleAlert, Clock3, SquarePen } from 'lucide-react'
 
 type PaymentProps = {
   order: Order
+  localLinks?: boolean
   claims: Draft[]
   busy: boolean
   run: (operation: () => Promise<void>) => void
 }
 
-export function Payments({ order, claims, busy, run }: PaymentProps) {
+export function Payments({ order, claims, busy, run, localLinks }: PaymentProps) {
   const t = useText()
   const money = useMoney()
   const { account } = order
@@ -72,7 +73,7 @@ export function Payments({ order, claims, busy, run }: PaymentProps) {
           </div>}
         </div>
       })}
-      <MockCheckout order={order} busy={busy} run={run} />
+      <MockCheckout order={order} busy={busy} run={run} localLinks={localLinks} />
       {account.refund_due_paise > 0 && <button disabled={busy} onClick={() => setPending({
         path: path + '/refunds', label: t('Record a simulated refund of') + ' ' + money(account.refund_due_paise) + '?',
         data: { amount_paise: account.refund_due_paise }, revision: order.revision,
@@ -133,7 +134,9 @@ export function BusinessDay({ bakery, busy, onReview, onOpenOrder, layoutMode, o
   const [tourOpen, setTourOpen] = useState(false)
   const [tourStep, setTourStep] = useState(0)
   const tourSteps = [
-    { href: '#intake', title: 'Intake', hint: 'Try a sample customer message, voice recording, or WhatsApp import.' },
+    { href: '#intake', title: 'Intake', hint: bakery.evaluator
+      ? 'Start in Intake with an example message or your own fictional request.'
+      : 'Try a sample customer message, voice recording, or WhatsApp import.' },
     { href: '#approvals', title: 'Approvals', hint: 'Check AI Quality Guardian flags, confirm IST pickup & DB price, and approve manually.' },
     { href: '#catalogue', title: 'Catalogue', hint: 'Inspect any product card to check BOM recipe stock & allergen matrix.' },
     { href: '#kitchen', title: 'Kitchen', hint: 'Track batch ingredient rollups, hourly capacity limits, and stage preparation.' },
@@ -202,7 +205,7 @@ export function BusinessDay({ bakery, busy, onReview, onOpenOrder, layoutMode, o
         <div className="tour-step-card">
           <span className="order-state">{t('Step')} {tourStep + 1} / {tourSteps.length}</span>
           <strong>{t(tourSteps[tourStep].title)}</strong>
-          <p className="hint">{tourSteps[tourStep].hint}</p>
+          <p className="hint">{t(tourSteps[tourStep].hint)}</p>
           <div className="drawer-actions">
             <button type="button" className="quiet" disabled={tourStep === 0} onClick={() => setTourStep(s => Math.max(0, s - 1))}>{t('Previous')}</button>
             <button type="button" className="quiet" disabled={tourStep === tourSteps.length - 1} onClick={() => setTourStep(s => Math.min(tourSteps.length - 1, s + 1))}>{t('Next')}</button>

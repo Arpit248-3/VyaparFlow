@@ -114,6 +114,8 @@ export type SpeechStatusItem = {
 }
 export type Bakery = {
   can_reset?: boolean
+  local_payment_links?: boolean
+  evaluator?: boolean
   qumi_enabled?: boolean
   pickup_limit: number; minimum_notice: number; speech_provider: string | null
   speech_status?: SpeechStatusItem[]

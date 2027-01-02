@@ -22,6 +22,10 @@ const environment = {
   SPEECH_PROVIDER: 'auto',
   GROQ_FALLBACK_ENABLED: 'false',
 }
+for (const key of ['PREVIEW_DATABASE_URL', 'PRODUCTION_DATABASE_URL', 'EVALUATOR_DATABASE_URL',
+  'HOSTED_PROFILE', 'OWNER_ACCESS_PASSWORD', 'REQUIRE_PREVIEW', 'VERCEL_ENV']) {
+  delete environment[key]
+}
 
 async function loopbackPort() {
   const socket = reserveServer()
@@ -53,10 +57,16 @@ try {
     '--port', String(apiPort), '--no-access-log'], { stdio: 'inherit', env: environment })
   await waitForApi(api + '/api/ready')
   frontend = await createViteServer({
-    server: { host: '127.0.0.1', port: await loopbackPort(), strictPort: true, proxy: { '/api': api } },
+    server: {
+      host: '127.0.0.1', port: await loopbackPort(), strictPort: true,
+      proxy: { '/api': { target: api, ws: true } },
+    },
     cacheDir: join('node_modules', '.vite', basename(directory)),
   })
   await frontend.listen()
+  // Finish the initial module crawl before starting Playwright's test timers.
+  await frontend.transformRequest('/src/main.tsx')
+  await frontend.waitForRequestsIdle()
   const origin = 'http://127.0.0.1:' + frontend.httpServer.address().port
   const tests = spawn(process.execPath, ['node_modules/@playwright/test/cli.js', 'test', ...process.argv.slice(2)], {
     stdio: 'inherit', env: { ...process.env, VYAPARFLOW_TEST_ORIGIN: origin },

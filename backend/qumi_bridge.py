@@ -75,21 +75,30 @@ def extract(transcript, catalogue, received_date, *, context=None):
     )
 
     def generate(provider, attempts):
+        instruction = prompt
         for _ in range(attempts):
             try:
-                return provider.generate(prompt, transcript, schema)
+                raw = provider.generate(instruction, transcript, schema)
+                if raw is None:
+                    return None
+                return validate_proposal(json.loads(raw), catalogue)
             except Transient:
                 continue
-        raise Unavailable("Transient Qumi extraction error")
+            except (HTTPException, InvalidOutput, ValueError, KeyError, IndexError, TypeError):
+                # Retry from the original message, never feed invalid output back as instructions.
+                instruction = prompt + (
+                    "\nThe previous response failed validation. Return a single schema-valid "
+                    "proposal using only the listed identifiers. If uncertain, use clarify."
+                )
+        raise Unavailable("Qumi generation exhausted its validation or retry budget.")
 
     try:
-        raw = with_provider(generate)
-        value = json.loads(raw) if raw else None
-    except (InvalidOutput, Transient, ValueError, KeyError, IndexError, TypeError):
+        value = with_provider(generate)
+    except Unavailable:
         value = None
-    if not isinstance(value, dict):
+    if value is None:
         raise HTTPException(503, "Could not extract a Qumi proposal. Try again.")
-    return validate_proposal(value, catalogue)
+    return value
 
 
 def qumi_request(client, method, path, data=None):

@@ -37,7 +37,13 @@ def build_allergen_matrix(
     if product.allergen_matrix_json:
         return product.allergen_matrix_json
     lower_ings = {name.casefold() for name in ingredient_names}
-    verified: list[str] = ["100% Eggless bakery recipe"]
+    # This description applies to the fictional bakery's original recipes only.
+    from backend.orders import CATALOGUE, EXTRA
+
+    eggless = bool(ingredient_names) and any(
+        product.sku == sku and product.name == name for sku, name, _ in CATALOGUE + EXTRA
+    )
+    verified: list[str] = ["100% Eggless bakery recipe"] if eggless else []
     if "flour" in lower_ings:
         verified.append("Contains Wheat / Gluten (recipe ingredient)")
     if any(k in lower_ings for k in ("butter", "cream", "milk")):
@@ -49,7 +55,7 @@ def build_allergen_matrix(
     if not ingredient_names:
         verified = ["Recipe BOM not yet linked — verify ingredients directly"]
     return {
-        "eggless_recipe": True,
+        "eggless_recipe": eggless,
         "verified_from_recipe": verified,
         "owner_confirmation_required": [
             "Zero cross-contact guarantee (shared ovens and tins)",

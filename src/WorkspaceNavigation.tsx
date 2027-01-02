@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useLayoutEffect, useRef } from 'react'
 import {
   BookOpen,
   CalendarDays,
@@ -74,7 +74,7 @@ export function WorkspaceNavigation({
   const t = useText()
   const more = useRef<HTMLButtonElement>(null)
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && drawerOpen) {
         onSetDrawerOpen(false)

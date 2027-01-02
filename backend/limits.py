@@ -1,6 +1,7 @@
 """Fixed windows shared across workers. Charge before a provider can be called."""
 
 from hashlib import sha256
+from ipaddress import ip_address
 from time import time
 
 from fastapi import HTTPException, Request
@@ -19,10 +20,19 @@ def charge(request: Request, shop: str | None = None):
     path = request.scope["route"].path
     if shop is None:
         peer = request.client.host if request.client else "unknown"
+        if settings.hosted_profile:
+            # On Vercel the platform overwrites this header at the edge.
+            # Invalid or absent values share the transport peer's budget.
+            try:
+                peer = ip_address(request.headers.get("x-vercel-forwarded-for", "")).compressed
+            except ValueError:
+                pass
         client = sha256(peer.encode()).hexdigest()
         limits = [(f"api:{client}", 60, 120, 1)]
         if path == "/api/demo/sessions":
             limits.append((f"demo:{client}", 3600, 10, 1))
+            if settings.hosted_profile == "evaluator":
+                limits.append(("demo:evaluator:global", 86400, 80, 1))
     else:
         # A message can use two Gemini attempts and one Groq fallback.
         cost = 1 if path == "/api/voice/transcribe" else 3

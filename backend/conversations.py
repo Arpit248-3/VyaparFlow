@@ -224,19 +224,38 @@ def is_separate_order_request(source: str) -> bool:
     return bool(_SEPARATE_ORDER_CUE.search(comparison_text(source)))
 
 
+def mentioned_order_number(source: str) -> int | None:
+    text = comparison_text(source)
+    # A day in "order 2 January" is a date, even when the order number is 2.
+    match = re.search(r"(?:#|\border\s*(?:no\.?|number|#)?\s*)(\d+)(?!\d)", text, re.IGNORECASE)
+    if match and not DATE.match(text, match.start(1)) and len(match[1]) <= 10:
+        return int(match[1])
+    return None
+
+
 def is_confirmation_enquiry(source: str) -> bool:
     text = comparison_text(source)
     if _NO_CHANGE_EXPLICIT.search(text):
+        return True
+    if has_modification_cue(text) or re.search(r"\b(?:cancel|replace|swap|subtract|delete)\b", text, re.IGNORECASE):
+        return False
+    if re.search(
+        r"\b(?:order status|status of (?:my|the) order|is (?:my |the )?.{0,60}ready|"
+        r"how much (?:do I owe|is left|is due)|balance (?:due|left)|outstanding|"
+        r"what(?:'s| is) (?:my|the) balance|kitne ka|kitna hai|in stock|"
+        r"are .{0,60}available|what (?:is|are) (?:the )?(?:price|rate|cost))\b",
+        text, re.IGNORECASE,
+    ):
         return True
     return bool(_CONFIRMATION_QUERY.search(text)) and not _ITEM_MODIFICATION_CUE.search(text) and not has_pickup_change_cue(text)
 
 
 def classify_enquiry_kind(source: str) -> str:
     text = comparison_text(source).casefold()
+    if re.search(r"\b(?:paid|payment|balance|due|outstanding|owe|how much is left|advance\s+(?:mila|received))\b", text):
+        return "payment_status"
     if re.search(r"\b(?:price|rate|cost|how\s+much|kitne\s+ka|kitna\s+hai|charges?)\b|दाम|कीमत", text):
         return "price"
-    if re.search(r"\b(?:paid|payment|balance|due|outstanding|advance\s+(?:mila|received))\b", text):
-        return "payment_status"
     if re.search(r"\b(?:ready|status|stage|ban\s+gaya|taiyar)\b", text):
         return "status"
     if re.search(r"\b(?:available|availability|stock|milega|mil\s+jayega)\b", text):

@@ -155,7 +155,7 @@ export function Catalogue({
           </button>
           <div className="card-badges">
             <span className="order-state">{product.category ?? 'Bakery'}</span>
-            {product.allergen_matrix?.eggless_recipe !== false && <span className="eggless-tag">Eggless</span>}
+            {product.allergen_matrix?.eggless_recipe === true && <span className="eggless-tag">Eggless</span>}
           </div>
           <h3>{name}</h3>
           <p className="card-price">{money(price_paise)} {t('each')}</p>

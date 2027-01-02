@@ -233,7 +233,7 @@ export function WorkspaceViews({ view, bakery, busy, run, review, openOrder, fol
     </details>
     {bakery.orders.map(order => <div key={order.id} className="order-card">
       <h3>{order.customer} · {order.pickup.slice(0, 10)}</h3>
-      <Payments order={order} busy={busy} run={run}
+      <Payments order={order} busy={busy} run={run} localLinks={bakery.local_payment_links}
         claims={bakery.drafts.filter(draft => draft.intent === 'claim' && draft.thread_id === order.thread_id)} />
     </div>)}
     {!bakery.orders.length && <p>{t('Approved orders will appear here.')}</p>}

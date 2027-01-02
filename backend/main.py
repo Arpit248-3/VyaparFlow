@@ -32,7 +32,7 @@ from backend.models import (
     Workspace,
     WorkspaceChannel,
 )
-from backend.orders import router, voice_stream_router
+from backend.orders import owner_authenticated, router, voice_stream_router
 from backend.voice import speech_status_payload
 from backend.whatsapp import whatsapp_router, whatsapp_webhook_router
 
@@ -49,10 +49,12 @@ app.include_router(router)
 app.include_router(mock_router)
 if settings.app_env != "production":
     app.include_router(mock_webhook_router)
-app.include_router(voice_stream_router)
+if settings.hosted_profile != "evaluator":
+    app.include_router(voice_stream_router)
 app.include_router(catalogue_crm_router)
-app.include_router(whatsapp_router)
-app.include_router(whatsapp_webhook_router)
+if settings.hosted_profile != "evaluator":
+    app.include_router(whatsapp_router)
+    app.include_router(whatsapp_webhook_router)
 
 MAX_API_BODY = 1536 * 1024
 MAX_WHATSAPP_UPLOAD_BODY = 26 * 1024 * 1024
@@ -105,6 +107,26 @@ class LimitApiBody:
 
 
 app.add_middleware(LimitApiBody)
+
+
+@app.middleware("http")
+async def hosted_access(request: Request, call_next):
+    if settings.hosted_profile == "owner":
+        if not owner_authenticated(request.headers.get("authorization", "")):
+            return JSONResponse(
+                {"detail": "Owner authentication required."},
+                status_code=401,
+                headers={"WWW-Authenticate": 'Basic realm="VyaparFlow owner"', "Cache-Control": "no-store"},
+            )
+    elif settings.hosted_profile == "evaluator" and request.url.path in (
+        "/api/voice/transcribe", "/api/voice/qumi", "/api/demo/reset",
+    ):
+        return JSONResponse(
+            {"detail": "Unavailable in the evaluator workspace."},
+            status_code=403,
+            headers={"Cache-Control": "no-store"},
+        )
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -169,7 +191,9 @@ def ready():
                 WhatsAppInboundEvent,
             ):
                 connection.execute(select(model).limit(0))
-            if revision == "0012":
+            if revision == "0013" or (
+                revision == "0012" and connection.dialect.name == "postgresql"
+            ):
                 return {"status": "ready"}
     except SQLAlchemyError as exc:
         logger.warning("readiness failure=%s", type(exc).__name__)

@@ -99,3 +99,73 @@ def test_oversize_and_invalid_payloads_leave_workspace_state_unmodified(tmp_path
             content=b'{"customer":',
         ).status_code == 422
         assert shop.get("/api/bakery").json() == baseline
+
+
+def test_hosted_owner_requires_app_authentication(tmp_path, monkeypatch):
+    from secrets import token_urlsafe
+
+    import pytest
+    from fastapi import WebSocketDisconnect
+    from pydantic import SecretStr
+
+    from backend import voice
+    from backend.config import settings
+
+    with isolated_shop(tmp_path, monkeypatch) as shop:
+        password = token_urlsafe(40)
+        monkeypatch.setattr(settings, "hosted_profile", "owner")
+        monkeypatch.setattr(settings, "owner_access_password", SecretStr(password))
+        for path in ("/api/health", "/api/ready", "/api/bakery"):
+            response = shop.get(path)
+            assert response.status_code == 401
+            assert response.headers["www-authenticate"].startswith("Basic ")
+            assert response.headers["cache-control"] == "no-store"
+        assert shop.get("/api/bakery", auth=("owner", password)).status_code == 200
+        assert shop.get("/api/bakery", headers={"authorization": "Basic !!!"}).status_code == 401
+        monkeypatch.setattr(voice, "streaming_enabled", lambda: True)
+        with (
+            pytest.raises(WebSocketDisconnect) as rejected,
+            shop.websocket_connect("/api/voice/stream", headers={"origin": "http://testserver"}),
+        ):
+            pytest.fail("A workspace cookie alone must not authorize owner voice streaming.")
+        assert rejected.value.code == 1008
+
+
+def test_evaluator_blocks_reset_and_voice_upload(tmp_path, monkeypatch):
+    from backend.config import settings
+
+    with isolated_shop(tmp_path, monkeypatch) as shop:
+        monkeypatch.setattr(settings, "hosted_profile", "evaluator")
+        assert shop.get("/api/bakery").json()["evaluator"] is True
+        assert shop.post("/api/demo/reset", json={"confirm": "RESET_DEMO_WORKSPACE"}).status_code == 403
+        assert shop.post("/api/voice/transcribe", json={}).status_code == 403
+
+
+def test_hosted_profiles_fail_closed_on_crossed_database_configuration(monkeypatch):
+    from secrets import token_urlsafe
+
+    import pytest
+    from pydantic import ValidationError
+
+    from backend.config import Settings
+
+    # A disposable test database can supply this variable to the pytest process.
+    # The hosted runtime must reject a migration connection.
+    monkeypatch.delenv("MIGRATION_DATABASE_URL", raising=False)
+    secret = token_urlsafe(40)
+    evaluator_url = (
+        f"postgresql+psycopg://vf_evaluator_app:{secret}@ep-offline-test-pooler.neon.tech/"
+        "vf_evaluator?sslmode=require&channel_binding=require"
+    )
+    monkeypatch.setenv("VERCEL_ENV", "production")
+    with pytest.raises(ValidationError, match="hosted profile"):
+        Settings(_env_file=None, app_env="production")
+    common = {"_env_file": None, "app_env": "production", "mock_signing_key": secret}
+    assert Settings(**common, hosted_profile="evaluator", evaluator_database_url=evaluator_url).hosted_profile == "evaluator"
+    with pytest.raises(ValidationError, match="isolated runtime settings"):
+        Settings(
+            **common, hosted_profile="evaluator", evaluator_database_url=evaluator_url,
+            migration_database_url=evaluator_url,
+        )
+    with pytest.raises(ValidationError, match="Invalid hosted database"):
+        Settings(**common, hosted_profile="owner", production_database_url=evaluator_url, owner_access_password=secret)

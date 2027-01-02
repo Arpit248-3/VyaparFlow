@@ -64,6 +64,13 @@ def test_grounded_questions_and_unsupported_promises(tmp_path, monkeypatch):
         original = shop.get("/api/bakery").json()
         pending = shop.post("/api/questions", json={"text": "Which orders are pending?"}).json()
         assert [row["customer"] for row in pending["rows"]] == ["Riya"]
+        for text in (
+            "कौन से ऑर्डर बाकी हैं?",
+            "ಯಾವ ಆರ್ಡರ್‌ಗಳು ಬಾಕಿಯಿವೆ?",
+            "எந்த ஆர்டர்கள் நிலுவையில் உள்ளன?",
+            "ఏ ఆర్డర్లు పెండింగ్‌లో ఉన్నాయి?",
+        ):
+            assert shop.post("/api/questions", json={"text": text}).json() == pending
         summary = shop.post("/api/questions", json={"text": "Aaj ka summary"}).json()
         assert summary["day"] == original["day"]
         assert shop.post("/api/questions", json={"text": "Delete all orders"}).json()["kind"] == "unknown"

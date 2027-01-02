@@ -284,6 +284,7 @@ function Workspace({ language, setLanguage }: { language: Locale; setLanguage: (
               {status === 'offline' && t('Could not connect to the bakery database.')}
             </p>
             {status === 'ready' && <>
+              <p className="hint">{t('Use fictional messages to try a pickup order at Whisk & Bloom.')}</p>
               <div className="welcome-choices">
                 <div>
                   <button disabled={busy} aria-describedby="sample-choice" onClick={() => run(async () => {
@@ -385,13 +386,21 @@ function Workspace({ language, setLanguage }: { language: Locale; setLanguage: (
                         <option value="te">తెలుగు</option>
                         <option value="mr">मराठी</option>
                         <option value="bn">বাংলা</option>
+                        <option value="ml">മലയാളം</option>
+                        <option value="gu">ગુજરાતી</option>
+                        <option value="pa">ਪੰਜਾਬੀ</option>
+                        <option value="ur">اردو</option>
+                        <option value="or">ଓଡ଼ିଆ</option>
+                        <option value="as">অসমীয়া</option>
                       </select>
                     </label>
-                    <label>{t('Customer message')}<textarea name="source" rows={5} required maxLength={1600}
+                    <label>{t('Customer message')}<textarea dir="auto" name="source" rows={5} required maxLength={1600}
                       value={source} onChange={event => setSource(event.target.value)}
                       placeholder={t('One eggless chocolate cake for pickup tomorrow at 5 pm…')} /></label>
-                    <OrderVoice source={source} key={threadId} disabled={busy} onTranscript={text => setSource(previous => previous ? previous + '\n' + text : text)} />
-                    <p className="hint">{t('Use fictional details only. AI sends the message to Gemini and may use Groq if enabled.')}</p>
+                    {!bakery.evaluator && <OrderVoice source={source} key={threadId} disabled={busy} onTranscript={text => setSource(previous => previous ? previous + '\n' + text : text)} />}
+                    <p className="hint">{bakery.evaluator
+                      ? t('Evaluator workspace. Enter fictional details only. Payments are simulated.')
+                      : t('Use fictional details only. AI sends the message to Gemini and may use Groq if enabled.')}</p>
                     {source.length > 1600 && <p role="alert">{t('Shorten the message to 1,600 characters.')}</p>}
                     <button disabled={busy || source.length > 1600}>{t('Review message')} <ArrowRight size={18} aria-hidden="true" /></button>
                   </form>
@@ -399,7 +408,7 @@ function Workspace({ language, setLanguage }: { language: Locale; setLanguage: (
               )}
             </div>
             <section className="ledger">
-              <div className="questions-band"><Questions /></div>
+              <div className="questions-band"><Questions allowVoice={!bakery.evaluator} /></div>
               <div className="orders-band panel">
                 {bakery.drafts.length > 0 && <div className="pending-block">
                   <h2>{t('Waiting for review')}</h2>
@@ -437,7 +446,7 @@ function Workspace({ language, setLanguage }: { language: Locale; setLanguage: (
                     <KitchenSlip order={order} history={bakery.history} run={run} busy={busy} />
                     {order.status === 'confirmed' && <Reply key={order.revision} text={confirmation(order)} order={order} />}
                     <OrderActions order={order} busy={busy} run={run} />
-                    <Payments order={order} busy={busy} run={run}
+                    <Payments order={order} busy={busy} run={run} localLinks={bakery.local_payment_links}
                       claims={bakery.drafts.filter(item => item.intent === 'claim' && item.thread_id === order.thread_id)} />
                     <OrderTimeline orderId={order.id} history={bakery.history} />
                   </article>)}
@@ -445,12 +454,12 @@ function Workspace({ language, setLanguage }: { language: Locale; setLanguage: (
               </div>
               <div className="inbox-band panel">
                 <h2 id="inbox" tabIndex={-1}>{t('Inbox')}</h2>
-                <WhatsAppInbox
+                {!bakery.evaluator && <WhatsAppInbox
                   openByDefault={active === 'inbox'}
                   busy={busy}
                   onRefresh={refreshBakeryNow}
                   onReviewProposal={proposal => review(proposal)}
-                />
+                />}
                 {bakery.threads.length === 0 && <p className="hint">{t('Customer conversations appear here after review.')}</p>}
                 {bakery.threads.length > 0 && <>
                   <label className="inbox-filter">{t('Conversation status')}

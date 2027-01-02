@@ -1,5 +1,11 @@
 # Development status
 
+**2 January 2027 IST · Evaluator deployment**
+
+The [hosted audit](EVALUATOR_AUDIT.md) covers the separate evaluator project and database at revision `0012`. The owner deployment and regional speech validation remain pending.
+
+## Historical local release · 1 January 2027
+
 **LOCAL RELEASE READY · PERMANENT FEATURE FREEZE · 1 January 2027 IST · schema `0011`.** The [final local audit](FINAL_LOCAL_AUDIT.md) records `178` Python (`32` conditional/opt-in/PostgreSQL cases documented), `5` Vitest, `57` Playwright Chromium, and `8` isolated PostgreSQL `18.3` passes, plus loopback production smoke, restart, lint, type checks, build, Alembic `0011`, and dependency security checks.
 
 Regional-language speech accuracy, physical microphone testing, native-speaker review, hosted deployment, independent baker interviews, and playable demo recording remain **`PENDING`** ([MANUAL_VERIFICATION.md](MANUAL_VERIFICATION.md), [AI_EVALUATION.md](AI_EVALUATION.md)).

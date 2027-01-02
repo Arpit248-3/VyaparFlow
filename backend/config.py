@@ -31,6 +31,9 @@ class Settings(BaseSettings):
         default=None, repr=False, exclude=True
     )
     require_preview: bool = False
+    hosted_profile: Literal["evaluator", "owner"] | None = None
+    evaluator_database_url: SecretStr | None = None
+    owner_access_password: SecretStr | None = Field(default=None, repr=False)
     gemini_api_key: SecretStr | None = None
     gemini_model: str = Field("gemini-3.5-flash-lite", pattern=r"^[a-zA-Z0-9_.-]+$")
     groq_fallback_enabled: bool = False
@@ -61,9 +64,39 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def check_databases(self):
-        if os.getenv("VERCEL_ENV") == "production":
-            raise ValueError("Production deployment is locked.")
-        if os.getenv("VERCEL_ENV") == "preview" and (
+        vercel_env = os.getenv("VERCEL_ENV")
+        if self.app_env == "test" and (
+            self.preview_database_url or self.production_database_url
+            or self.evaluator_database_url or self.require_preview
+        ):
+            raise ValueError("Hosted database settings are forbidden in tests.")
+        if vercel_env == "production" and self.hosted_profile is None:
+            raise ValueError("A hosted profile must be explicitly configured.")
+        if self.hosted_profile:
+            if (
+                self.app_env != "production"
+                or vercel_env == "preview"
+                or self.preview_database_url
+                or self.require_preview
+                or self.migration_database_url
+                or not self.mock_signing_key
+                or len(self.mock_signing_key.get_secret_value()) < 32
+            ):
+                raise ValueError("Hosted profiles require isolated runtime settings.")
+            if self.hosted_profile == "owner":
+                if (
+                    self.evaluator_database_url
+                    or not self.production_database_url
+                    or not self.owner_access_password
+                    or len(self.owner_access_password.get_secret_value()) < 32
+                ):
+                    raise ValueError("Owner deployment requires its database and authentication.")
+                self.database_url = self.hosted_url(self.production_database_url, "neondb", "vf_production_app")
+            else:
+                if self.production_database_url or self.owner_access_password or not self.evaluator_database_url:
+                    raise ValueError("Evaluator deployment requires only its dedicated database.")
+                self.database_url = self.hosted_url(self.evaluator_database_url, "vf_evaluator", "vf_evaluator_app")
+        if vercel_env == "preview" and (
             self.app_env != "production"
             or not self.preview_database_url
             or self.production_database_url is not None
@@ -77,7 +110,7 @@ class Settings(BaseSettings):
             self.migration_database_url = SecretStr(
                 direct.render_as_string(hide_password=False)
             )
-        elif self.production_database_url is not None or self.require_preview:
+        elif not self.hosted_profile and (self.production_database_url is not None or self.require_preview):
             raise ValueError("PREVIEW_DATABASE_URL required. Production is locked.")
         for value in (self.database_url, self.migration_database_url):
             if value is None:
@@ -91,11 +124,35 @@ class Settings(BaseSettings):
                 raise ValueError("Unsupported database driver")
             if self.app_env == "production" and url.get_backend_name() != "postgresql":
                 raise ValueError("Production requires PostgreSQL")
+            if self.app_env == "test" and url.get_backend_name() == "postgresql" and (
+                url.host != "127.0.0.1" or url.username != "vf_audit"
+            ):
+                raise ValueError("Tests require an isolated loopback database.")
         key_id = (self.razorpay_key_id or "").strip()
         if key_id.casefold().startswith("rzp_" + "live_"):
             raise ValueError("Live Razorpay keys are blocked in local mode.")
         self.razorpay_key_id = None
         return self
+
+    @staticmethod
+    def hosted_url(secret: SecretStr, database: str, role: str) -> SecretStr:
+        try:
+            url = make_url(secret.get_secret_value())
+            if (
+                url.drivername != "postgresql+psycopg"
+                or not (url.host or "").partition(".")[0].endswith("-pooler")
+                or not url.host.endswith(".neon.tech")
+                or url.database != database
+                or url.username != role
+                or not url.password
+                or url.query.get("sslmode") not in ("require", "verify-full")
+                or url.query.get("channel_binding") != "require"
+                or set(url.query) != {"sslmode", "channel_binding"}
+            ):
+                raise ValueError
+        except (ArgumentError, ValueError, TypeError, AttributeError):
+            raise ValueError("Invalid hosted database configuration.") from None
+        return secret
 
     def preview_url(self) -> SecretStr:
         def endpoint(url):

@@ -216,6 +216,8 @@ def create_razorpay_order(
 def create_payment_link(
     payload: CreatePaymentLink, request: Request, db: Db, shop: Shop
 ):
+    if settings.app_env == "production":
+        raise HTTPException(403, "Simulated payment links are local-only.")
     mode, _, _, _ = _mode_and_secrets()
     lock_workspace(db, shop)
     order, amount_paise = _resolve_payable_paise(
