@@ -65,11 +65,15 @@ def extract(transcript, catalogue, received_date, *, context=None):
         "\nUse only explicit Qumi order numbers. For required but unused fields use null, "
         "items=[] and clear_slot=false. In any language or mixed script, alternatives, "
         "ranges, uncertain speech or multiple possible counts require clarify. Never choose "
-        "an endpoint. Distinguish explicit corrections from alternatives. For unsupported "
+        "an endpoint. Distinguish explicit corrections from alternatives. "
+        "Separate dates and clock hours from item counts. When resolved_pickup_ist "
+        "has a value, use its date for pickup_date. Keep the pickup hour out of "
+        "item quantities, finishing slots and inscription notes. For unsupported "
         "requests including payments ask for clarification. Summarize only the requested "
         "operations in English for owner review. Catalogue and date context: "
         + json.dumps(context)
     )
+
     def generate(provider, attempts):
         for _ in range(attempts):
             try:

@@ -1,3 +1,4 @@
+import json
 from uuid import uuid4
 
 import pytest
@@ -143,6 +144,63 @@ def test_multilingual_message_never_calls_provider(shop, monkeypatch, phrase):
     assert draft["clarification_code"] == "CLARIFICATION_REQUIRED"
     assert draft["qumi_proposal"]["intent"] == "clarify"
     assert decide(shop, draft).status_code == 422
+
+
+@pytest.mark.parametrize(
+    "language,source",
+    [
+        ("en", "Two classic brownies for pickup on 2030-05-07 at 5 pm."),
+        ("hi", "2030-05-07 को शाम 5 बजे 2 ब्राउनी चाहिए।"),
+        ("hi-Latn", "2030-05-07 ko shaam 5 baje 2 brownies chahiye"),
+        ("kn", "2030-05-07 ರಂದು ಸಂಜೆ 5 ಗಂಟೆಗೆ 2 ಬ್ರೌನಿಗಳು ಬೇಕು"),
+        ("ta", "2030-05-07 அன்று மாலை 5 மணிக்கு 2 பிரவுனிகள் வேண்டும்"),
+        ("te", "2030-05-07 సాయంత్రం 5 గంటలకు 2 బ్రౌనీలు కావాలి"),
+    ],
+)
+def test_pickup_context_and_owner_gate(shop, monkeypatch, language, source):
+    class Provider:
+        def generate(self, prompt, transcript, schema):
+            assert transcript == source
+            context = json.loads(prompt.split("Catalogue and date context: ")[1])
+            assert context["resolved_pickup_ist"] == "2030-05-07T17:00"
+            brownie = next(
+                d for d in context["dishes"] if d["name"] == "Classic brownie"
+            )
+            return json.dumps({
+                "intent": "create",
+                "summary_en": "Brownies",
+                "pickup_date": "2030-05-07",
+                "items": [{"op": "set", "dish_id": brownie["dish_id"], "quantity": 2}],
+            })
+
+    monkeypatch.setattr(qumi_bridge, "with_provider", lambda call: call(Provider(), 1))
+    response = shop.post(
+        "/api/qumi/messages",
+        json={
+            "customer": "Audit", "source": source,
+            "language": language, "import_key": str(uuid4()),
+        },
+    )
+    draft = response.raise_for_status().json()
+    assert (draft["sku"], draft["quantity"], draft["pickup"]) == (
+        "brownie", 2, "2030-05-07T17:00"
+    )
+    assert decide(shop, draft).status_code == 422
+    assert shop.get("/api/bakery").json()["orders"] == []
+
+
+def test_item_count_is_not_a_pickup_hour(shop):
+    menu = shop.get("/api/catalog").raise_for_status().json()
+    brownie = next(d["dish_id"] for d in menu["dishes"] if d["name"] == "Classic brownie")
+    draft = send(
+        shop,
+        "kal evening 2 brownies",
+        {"intent": "create", "items": [{"op": "set", "dish_id": brownie, "quantity": 2}]},
+    )
+    assert draft["quantity"] == 2 and draft["pickup"] is None
+    assert draft["clarification_code"] == "CLARIFICATION_REQUIRED"
+    assert decide(shop, draft).status_code == 422
+    assert shop.get("/api/bakery").json()["orders"] == []
 
 
 def test_untrusted_fields_rejected_before_persistence(shop):

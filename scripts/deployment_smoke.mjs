@@ -1,5 +1,6 @@
 // Runs against an explicitly selected preview using isolated fictional workspaces.
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { chromium } from 'playwright'
 
 if (!process.argv[2]) throw new Error('Usage: node scripts/deployment_smoke.mjs <approved-preview-origin>')
@@ -40,18 +41,39 @@ try {
   await api(visitor, '/api/bakery', 401)
 
   const page = await owner.newPage()
+  if (loopback) {
+    // The local ASGI entrypoint runs without the hosting layer's response headers.
+    const config = JSON.parse(readFileSync(new URL('../vercel.json', import.meta.url), 'utf8'))
+    const rules = config.headers.find(rule => rule.source === '/(.*)').headers
+    await page.route(target.href, async route => {
+      const response = await route.fetch()
+      const headers = response.headers()
+      for (const { key, value } of rules) headers[key.toLowerCase()] = value
+      await route.fulfill({ response, headers })
+    })
+  }
+  const violations = []
+  page.on('console', message => {
+    if (message.type() === 'error' && /content security policy/i.test(message.text())) {
+      violations.push(message.text())
+    }
+  })
   const home = await page.goto(target.href)
   assert.equal(home?.status(), 200)
-  if (!loopback) {
-    const headers = home.headers()
-    assert.match(headers['content-security-policy'] ?? '', /frame-ancestors 'none'/)
-    assert.match(headers['permissions-policy'] ?? '', /microphone=\(self\)/)
-  }
+  const homeHeaders = home.headers()
+  assert.match(homeHeaders['content-security-policy'] ?? '', /frame-ancestors 'none'/)
+  assert.match(homeHeaders['permissions-policy'] ?? '', /microphone=\(self\)/)
+  const icon = new URL(await page.locator('link[rel="icon"]').getAttribute('href'), target)
+  assert.equal(icon.origin, target.origin)
+  const asset = await owner.request.get(icon.href, { headers: protection, maxRedirects: 0 })
+  assert.equal(asset.status(), 200)
+  assert.match(asset.headers()['content-type'] ?? '', /^image\/svg\+xml/)
   await page.getByRole('button', { name: 'Start a fresh workspace' }).click()
   await page.getByRole('heading', { name: 'New order' }).waitFor()
   const cookie = (await owner.cookies()).find(item => item.name === 'vf_session')
   assert.ok(cookie?.httpOnly && cookie.secure && cookie.sameSite === 'Strict', 'Production session cookie flags')
   const initial = await api(owner, '/api/bakery', 200)
+  assert.equal(initial.can_reset, false)
   const date = new Date(initial.day.date + 'T12:00:00Z')
   date.setUTCDate(date.getUTCDate() + 1)
   const day = date.toISOString().slice(0, 10)
@@ -103,6 +125,8 @@ try {
   const persisted = await api(owner, '/api/bakery', 200)
   assert.equal(persisted.orders.length, 1)
   assert.equal(persisted.orders[0].pickup, day + 'T18:00')
+  assert.deepEqual(violations, [])
+  console.log('Same-origin favicon loaded under CSP and production reset disabled.')
   console.log('Smoke passed: readiness, secure session, approval replay, revision, mock receipt, reconciliation and isolation.')
 } finally {
   await browser.close()

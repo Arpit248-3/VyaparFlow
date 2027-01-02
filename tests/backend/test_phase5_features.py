@@ -226,6 +226,7 @@ def test_demo_reset_confirmation_production_guard_and_pagination(shop, monkeypat
 
     # Blocked in production mode.
     monkeypatch.setattr(settings, "app_env", "production")
+    assert shop.get("/api/bakery").raise_for_status().json()["can_reset"] is False
     prod_block = shop.post("/api/demo/reset", json={"confirm": "RESET_DEMO_WORKSPACE"})
     assert prod_block.status_code == 403
     monkeypatch.setattr(settings, "app_env", "test")
@@ -238,6 +239,7 @@ def test_demo_reset_confirmation_production_guard_and_pagination(shop, monkeypat
     )
     assert reset_resp["status"] == "reset"
     bakery = shop.get("/api/bakery").raise_for_status().json()
+    assert bakery["can_reset"] is True
     assert len(bakery["orders"]) == 10
 
     # Verify paginated endpoints cleanly accept limit & offset.

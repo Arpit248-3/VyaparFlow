@@ -85,8 +85,11 @@ def prepare(db, proposal, turn, products, active, reference, language, supplied=
     menu = catalog(products, reference)
     by_id = {p.dish_id: p for p in products.values() if p.active}
     snapshots = {o.order_number: frozen_items(db, o) for o in active}
+    text = proposal.source
+    resolved = resolve_pickup(text, reference, settings.minimum_pickup_notice_minutes)
     context = {
         "received_at": reference.astimezone(IST).isoformat(),
+        "resolved_pickup_ist": resolved.value,
         "language": language,
         "orders": [
             {
@@ -100,7 +103,6 @@ def prepare(db, proposal, turn, products, active, reference, language, supplied=
             for o in active
         ],
     }
-    text = proposal.source
     if supplied is None:
         value = qumi_bridge.extract(
             text, menu, reference.astimezone(IST).date(), context=context
@@ -147,7 +149,6 @@ def prepare(db, proposal, turn, products, active, reference, language, supplied=
     desired = resolve_basket(value, {key: i["quantity"] for key, i in old.items()})
     if desired.keys() - by_id.keys():
         raise ValueError("An existing item is unavailable. Review the basket.")
-    resolved = resolve_pickup(text, reference, settings.minimum_pickup_notice_minutes)
     pickup = resolved.value
     if (
         not pickup

@@ -30,12 +30,21 @@ def main():
     password = secrets.token_urlsafe(32)
     pwfile = root / "password"
     pwfile.write_text(password + "\n", encoding="ascii")
+    # The cluster must be the only database visible to the migration and test
+    # processes, even when the parent shell is configured for a hosted preview.
     env = {
-        **os.environ,
+        key: value for key, value in os.environ.items()
+        if key.upper() not in {
+            "PREVIEW_DATABASE_URL", "PRODUCTION_DATABASE_URL", "REQUIRE_PREVIEW",
+            "DATABASE_URL", "MIGRATION_DATABASE_URL",
+        }
+    }
+    env.update({
         "GEMINI_API_KEY": "",
         "GROQ_API_KEY": "",
+        "WISPR_FLOW_API_KEY": "",
         "GROQ_FALLBACK_ENABLED": "false",
-    }
+    })
     start = [
         ctl, "-D", data, "-l", root / "postgres.log",
         "-o", f"-h 127.0.0.1 -p {port}", "-w", "start",
@@ -80,13 +89,15 @@ def main():
             env=env,
         )
         if "--deployment-smoke" in sys.argv:
-            run_deployment_smoke({**env, "APP_ENV": "production"})
+            run_deployment_smoke({**env, "APP_ENV": "production"}, root)
             before = committed_smoke_records(psql, psql_env)
+            if not before:
+                raise SystemExit("Smoke order missing from the isolated cluster before restart.")
             subprocess.run(stop, check=True, env=env)
             running = False
             subprocess.run(start, check=True, env=env)
             running = True
-            if not before or committed_smoke_records(psql, psql_env) != before:
+            if committed_smoke_records(psql, psql_env) != before:
                 raise SystemExit("Committed smoke records did not survive PostgreSQL restart.")
             print("PostgreSQL restart preserved the committed order, payment and reservations.")
     finally:
@@ -112,15 +123,20 @@ def committed_smoke_records(psql, env):
     return result.stdout.strip()
 
 
-def run_deployment_smoke(env):
+def run_deployment_smoke(env, root):
     if not Path("dist/index.html").is_file():
         raise SystemExit("Run npm run build before testing the deployment entrypoint.")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
     url = f"http://127.0.0.1:{port}"
+    # Production settings read .env from the current directory. Start from
+    # the disposable cluster directory and import the project by absolute path.
     server = subprocess.Popen(
-        [sys.executable, "-m", "uvicorn", "backend.vercel:app", "--port", str(port), "--no-access-log"],
+        [sys.executable, "-m", "uvicorn", "scripts.postgres_audit:smoke_app",
+         "--factory", "--app-dir", str(Path.cwd()), "--host", "127.0.0.1",
+         "--port", str(port), "--no-access-log"],
+        cwd=root,
         env=env,
     )
     try:
@@ -139,6 +155,21 @@ def run_deployment_smoke(env):
         if server.poll() is None:
             server.terminate()
             server.wait(timeout=10)
+
+
+def smoke_app():
+    """Fail before importing the ASGI app if settings selected another database."""
+    from sqlalchemy.engine import make_url
+
+    from backend.config import settings
+
+    target = settings.database_url.get_secret_value()
+    if target != os.environ["DATABASE_URL"] or make_url(target).host != "127.0.0.1":
+        raise RuntimeError("Smoke tests require the isolated loopback database.")
+
+    from backend.vercel import app
+
+    return app
 
 
 if __name__ == "__main__":

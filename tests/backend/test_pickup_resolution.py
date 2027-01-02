@@ -21,6 +21,7 @@ def shop(tmp_path, monkeypatch):
 @pytest.mark.parametrize(("source", "expected", "quote"), [
     ("Didi, aaj evening 5 baje ke liye 1 kg cake chahiye.", "2030-05-01T17:00", "aaj evening 5 baje"),
     ("Pickup tomorrow at 5 pm.", "2030-05-02T17:00", "tomorrow at 5 pm."),
+    ("Tomorrow evening at 5 please", "2030-05-02T17:00", "Tomorrow evening at 5"),
     ("Pickup day after tomorrow at 17:40.", "2030-05-03T17:40", "day after tomorrow at 17:40"),
     ("Kal morning 10 baje pickup", "2030-05-02T10:00", "Kal morning 10 baje"),
     ("Parso shaam 6:30 baje", "2030-05-03T18:30", "Parso shaam 6:30 baje"),
@@ -41,6 +42,9 @@ def test_supported_source_phrases(source, expected, quote):
 
 @pytest.mark.parametrize(("source", "status"), [
     ("Kal shaam pickup", "missing"),
+    ("Kal evening 2 brownies", "ambiguous"),
+    ("Tomorrow morning two cakes", "ambiguous"),
+    ("நாளை மாலை ௨ பிரவுனிகள் வேண்டும்", "ambiguous"),
     ("Today at 5", "ambiguous"),
     ("Kal 5 baje", "ambiguous"),
     ("Today or tomorrow at 5 pm", "ambiguous"),

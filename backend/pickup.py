@@ -79,7 +79,7 @@ SPOKEN_HOURS = {
 DAYPART = choices(PERIODS)
 TIME = re.compile(
     rf"(?<![\w.:/+-])(?:(?P<special>noon|midnight|मध्यरात्रि)(?!\w)|"
-    rf"(?:(?P<before>{DAYPART})[ \t]+(?:at[ \t]+)?|(?P<at>at)[ \t]+)?"
+    rf"(?:(?P<before>{DAYPART})[ \t]+)?(?:(?P<at>at)[ \t]+)?"
     rf"(?P<hour>[0-9]{{1,2}}|{choices(SPOKEN_HOURS)})(?::(?P<minute>[0-9]+))?"
     r"(?:[ \t]*(?P<meridiem>[ap]\.?m\.?)(?!\w))?"
     r"(?:[ \t]*(?P<marker>baje|बजे|ಗಂಟೆಗೆ|மணிக்கு|గంటలకు|वाजता|টায়|টায়|gantege|manikku|gantalaku)(?!\w))?"
@@ -110,6 +110,14 @@ def business_clock(reference: datetime) -> str:
 def clock_time(match: re.Match) -> time | None:
     if special := match["special"]:
         return time(12 if special.lower() == "noon" else 0)
+    # In "kal evening 2 brownies" the number can be an item count.
+    # Require a clock cue before treating a number followed by a word as an hour.
+    if (
+        match["before"]
+        and not any(match[key] for key in ("at", "minute", "meridiem", "marker"))
+        and re.match(r"\s+[^\W\d_]", match.string[match.end():])
+    ):
+        return None
     raw_hour = match["hour"]
     hour = int(raw_hour) if raw_hour.isascii() and raw_hour.isdigit() else SPOKEN_HOURS[raw_hour.lower()]
     minute = int(match["minute"] or 0)

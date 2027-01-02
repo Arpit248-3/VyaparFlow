@@ -168,10 +168,11 @@ button.theme-choice { justify-content: flex-start; text-align: left; color: var(
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .overview { grid-column: 1 / -1; order: 1; }
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .intake { grid-column: span 5; order: 2; }
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .ledger { display: contents; }
-  .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .questions-band { grid-column: 1 / -1; order: 2; }
+  /* Keep the two partial-width panels together before the full-width questions. */
+  .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .questions-band { grid-column: 1 / -1; order: 4; }
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .questions-band:empty { display: none; }
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .orders-band { grid-column: span 7; order: 3; }
-  .workspace[data-view="today-overview"] .orders-list-scroll { max-height: 670px; overflow-y: auto; padding-right: 4px; }
+  .workspace:is([data-view="today-overview"], [data-view="intake"]) .orders-list-scroll { max-height: 670px; overflow-y: auto; padding-right: 4px; }
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .inbox-band { grid-column: 1 / -1; order: 4; }
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .inventory { grid-column: 1 / -1; order: 5; }
   .workspace:is([data-view="today-overview"], [data-view="intake"], [data-view="orders"]) .catalogue { grid-column: 1 / -1; order: 6; }
@@ -183,6 +184,7 @@ button.theme-choice { justify-content: flex-start; text-align: left; color: var(
   .workspace[data-view="orders"] .inventory,
   .workspace[data-view="orders"] .catalogue { order: 8; }
   .workspace[data-view="orders"] .orders-band { grid-column: 1 / -1; order: 1; }
+  .workspace[data-view="orders"] .intake { grid-column: 1 / -1; }
   .workspace[data-view="intake"] .overview { order: 8; }
 
   /* Layout switcher presets */
@@ -192,6 +194,7 @@ button.theme-choice { justify-content: flex-start; text-align: left; color: var(
   .workspace[data-view="today-overview"][data-layout="wide-catalogue"] .inventory { order: 3; }
   .workspace[data-view="today-overview"][data-layout="wide-catalogue"] .intake { order: 4; }
   .workspace[data-view="today-overview"][data-layout="wide-catalogue"] .orders-band { order: 5; }
+  .workspace[data-view="today-overview"][data-layout="wide-catalogue"] .questions-band,
   .workspace[data-view="today-overview"][data-layout="wide-catalogue"] .inbox-band { order: 6; }
 }
 

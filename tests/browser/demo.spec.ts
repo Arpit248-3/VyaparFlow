@@ -1,6 +1,28 @@
 import { expect, test } from '@playwright/test'
 import type { Bakery, Day } from '../../src/bakery'
 
+test('intake and orders share a row on desktop and stack on phones', async ({ page }) => {
+  await page.goto('/')
+  await page.getByRole('button', { name: 'Explore a sample week' }).click()
+  await expect(page.locator('article')).toHaveCount(10)
+  for (const width of [1440, 1024, 390]) {
+    await page.setViewportSize({ width, height: 844 })
+    for (const view of ['today-overview', 'intake']) {
+      await page.evaluate(id => { location.hash = id }, view)
+      await expect(page.locator('.workspace')).toHaveAttribute('data-view', view)
+      const intake = await page.locator('.intake').boundingBox()
+      const orders = await page.locator('.orders-band').boundingBox()
+      if (!intake || !orders) throw new Error('Both workspace panels must be visible')
+      if (width >= 960) {
+        expect(orders.y).toBeCloseTo(intake.y, 0)
+        expect(orders.x).toBeGreaterThanOrEqual(intake.x + intake.width)
+      } else {
+        expect(orders.y).toBeGreaterThanOrEqual(intake.y + intake.height)
+      }
+    }
+  }
+})
+
 test('sample and fresh choices open separate ledgers with report data from the seed', async ({ page, browser }) => {
   await page.goto('/')
   const sample = page.getByRole('button', { name: 'Explore a sample week' })
